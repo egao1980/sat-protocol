@@ -218,6 +218,11 @@
                    :assumptions (list (sat-var 1) (sat-not (sat-var 3)))
                    :backend (logging-backend) :proof c)
             (push (cons "under assumptions" (first (proof-records c))) records))
+          ;; 0.5: a certificate's proof is an ordinary record.
+          (let ((certificate (nth-value 3 (minimize (f '(:and (:or "a" "b") (:or "b" "c")))
+                                                    (list (cons 2 "a") (cons 3 "b") (cons 2 "c"))
+                                                    :certificate t :backend (logging-backend)))))
+            (push (cons "optimum certificate" (first (certificate-proofs certificate))) records))
           (loop for (name . r) in (reverse records)
                 do (ok (eq :unsat (proof-record-status r)))
                    (ok (%drat-trim program (proof-record-problem r) (write-drat r nil))

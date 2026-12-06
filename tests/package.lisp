@@ -8,6 +8,8 @@
 ;;;; stateless default methods against the fresh front ends, the stateful
 ;;;; session path on REFERENCE-SESSION-BACKEND, and every conformance session
 ;;;; check run a second time on it).
+;;;; 0.4: proof-protocol-test. 0.5: certificate-test (the encodings on every
+;;;; small scope, the certificate front ends, damaged certificates).
 
 (defpackage #:sat-protocol/tests
   (:use #:cl #:rove #:sat-protocol)

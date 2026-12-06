@@ -9,47 +9,47 @@
 
 (deftest minimize-picks-cheapest
   (multiple-value-bind (model cost)
-      (minimize (f '(:or "a" "b" "c")) (list (cons 3 "a") (cons 1 "b") (cons 2 "c")))
+      (minimize* (f '(:or "a" "b" "c")) (list (cons 3 "a") (cons 1 "b") (cons 2 "c")))
     (ok (eql 1 cost))
     (ok (equal '(("a" . nil) ("b" . t) ("c" . nil)) model))))
 
 (deftest minimize-preference
   ;; "prefer x true" costs 1 when x is false.
   (multiple-value-bind (model cost)
-      (minimize (f '(:implies "x" "y")) (list (cons 1 (sat-not (sat-var "x")))))
+      (minimize* (f '(:implies "x" "y")) (list (cons 1 (sat-not (sat-var "x")))))
     (ok (eql 0 cost))
     (ok (equal '(t t) (multiple-value-list (model-value model "x"))))
     (ok (equal '(t t) (multiple-value-list (model-value model "y"))))))
 
 (deftest minimize-forced-cost
   (multiple-value-bind (model cost)
-      (minimize (f '(:and "a" (:or "b" "c"))) (list (cons 5 "a") (cons 2 "b") (cons 2 "c")))
+      (minimize* (f '(:and "a" (:or "b" "c"))) (list (cons 5 "a") (cons 2 "b") (cons 2 "c")))
     (ok (eql 7 cost))
     (ok (= 3 (length model)) "complete model")))
 
 (deftest minimize-unsat
   (ok (equal '(nil nil)
-             (multiple-value-list (minimize (f '(:and "a" (:not "a"))) (list (cons 1 "a")))))))
+             (multiple-value-list (minimize* (f '(:and "a" (:not "a"))) (list (cons 1 "a")))))))
 
 (deftest minimize-empty-objective
-  (multiple-value-bind (model cost) (minimize (f '(:or "a" "b")) nil)
+  (multiple-value-bind (model cost) (minimize* (f '(:or "a" "b")) nil)
     (ok (eql 0 cost))
     (ok (sexp-eval '(:or "a" "b") model))))
 
 (deftest minimize-new-variable-in-objective
-  (multiple-value-bind (model cost) (minimize (f "a") (list (cons 4 "z")))
+  (multiple-value-bind (model cost) (minimize* (f "a") (list (cons 4 "z")))
     (ok (eql 0 cost))
     (ok (equal '(("a" . t) ("z" . nil)) model))))
 
 (deftest minimize-assumptions
   (multiple-value-bind (model cost)
-      (minimize (f '(:or "a" "b")) (list (cons 1 "a") (cons 1 "b")) :assumptions '("a" "b"))
+      (minimize* (f '(:or "a" "b")) (list (cons 1 "a") (cons 1 "b")) :assumptions '("a" "b"))
     (ok (eql 2 cost))
     (ok (equal '(("a" . t) ("b" . t)) model))))
 
 (deftest minimize-bad-weight
-  (ok (signals (minimize (f "a") (list (cons -1 "a"))) 'type-error))
-  (ok (signals (minimize (f "a") (list (cons 1.5 "a"))) 'type-error)))
+  (ok (signals (minimize* (f "a") (list (cons -1 "a"))) 'type-error))
+  (ok (signals (minimize* (f "a") (list (cons 1.5 "a"))) 'type-error)))
 
 (deftest minimize-random-against-brute-force
   (let ((rng (make-rng 5)))
@@ -71,7 +71,7 @@
                                                 (sat-var (cdr entry))
                                                 (sat-not (sat-var (- (cdr entry)))))))
                                     objective)))
-        (multiple-value-bind (model cost) (minimize (clauses->cnf clauses 8) lit-objective)
+        (multiple-value-bind (model cost) (minimize* (clauses->cnf clauses 8) lit-objective)
           (ok (eql best cost) (format nil "instance ~D optimum" i))
           (when model
             (ok (clauses-satisfied-p clauses (model->assignment model)))

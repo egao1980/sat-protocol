@@ -26,7 +26,13 @@
                 (incf unsat-count)
                 (ok (subsequence-p core assumptions) "a sublist of the assumptions, in order")
                 (ok (not (brute-satisfiable-p (append clauses (mapcar #'list core)) 6))
-                    "the core is unsatisfiable with the CNF"))
+                    "the core is unsatisfiable with the CNF")
+                ;; 0.5: on a logging backend, the core's certificate checks.
+                (when (logging-backend-p)
+                  (ok (let ((c (certify-core *sat-backend* (clauses->cnf clauses 6)
+                                             assumptions core)))
+                        (and c (eq t (check-core-certificate c :inputs assumptions))))
+                      "the final conflict has a checked certificate")))
               (progn
                 (incf sat-count)
                 (ok (null core))
@@ -51,16 +57,16 @@
 (deftest unsat-core-not-minimal
   (let* ((a (sat-var "a")) (not-c (sat-not (sat-var "c"))) (d (sat-var "d")))
     (multiple-value-bind (core unsat)
-        (unsat-core (f '(:and (:implies "a" "b") (:implies "b" "c")))
+        (unsat-core* (f '(:and (:implies "a" "b") (:implies "b" "c")))
                     :assumptions (list d a not-c) :minimal nil)
       (ok (eq t unsat))
       (ok (subsequence-p core (list d a not-c)) "the given objects, given order")
       (ok (and (member a core) (member not-c core)) "both members of the only core")))
   (ok (equal '(nil nil)
              (multiple-value-list
-              (unsat-core (f '(:or "a" "b")) :assumptions '("a" "b") :minimal nil))))
+              (unsat-core* (f '(:or "a" "b")) :assumptions '("a" "b") :minimal nil))))
   (multiple-value-bind (core unsat)
-      (unsat-core (sat-true)
+      (unsat-core* (sat-true)
                   :named (list (cons "root" (f "app"))
                                (cons "other" (f "c"))
                                (cons "dep" (f '(:implies "app" "lib")))
@@ -74,5 +80,5 @@
   ;; :MINIMAL T is the 0.1 behaviour.
   (let ((formula (f '(:and (:implies "a" "b") (:implies "b" "c"))))
         (assumptions (list (sat-var "d") (sat-var "a") (sat-not (sat-var "c")))))
-    (ok (equal (multiple-value-list (unsat-core formula :assumptions assumptions))
-               (multiple-value-list (unsat-core formula :assumptions assumptions :minimal t))))))
+    (ok (equal (multiple-value-list (unsat-core* formula :assumptions assumptions))
+               (multiple-value-list (unsat-core* formula :assumptions assumptions :minimal t))))))
