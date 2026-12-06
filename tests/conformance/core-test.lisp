@@ -5,7 +5,7 @@
 (deftest core-chain
   (let* ((a (sat-var "a")) (not-c (sat-not (sat-var "c"))) (d (sat-var "d")))
     (multiple-value-bind (core unsat)
-        (unsat-core (f '(:and (:implies "a" "b") (:implies "b" "c")))
+        (unsat-core* (f '(:and (:implies "a" "b") (:implies "b" "c")))
                     :assumptions (list d a not-c))
       (ok (eq t unsat))
       (ok (= 2 (length core)))
@@ -13,15 +13,15 @@
 
 (deftest core-satisfiable
   (ok (equal '(nil nil)
-             (multiple-value-list (unsat-core (f '(:or "a" "b")) :assumptions '("a" "b"))))))
+             (multiple-value-list (unsat-core* (f '(:or "a" "b")) :assumptions '("a" "b"))))))
 
 (deftest core-hard-part-unsat
   (ok (equal '(nil t)
-             (multiple-value-list (unsat-core (f '(:and "a" (:not "a"))) :assumptions '("b"))))))
+             (multiple-value-list (unsat-core* (f '(:and "a" (:not "a"))) :assumptions '("b"))))))
 
 (deftest core-named
   (multiple-value-bind (core unsat)
-      (unsat-core (sat-true)
+      (unsat-core* (sat-true)
                   :named (list (cons "root" (f "app"))
                                (cons "other" (f "c"))
                                (cons "dep" (f '(:implies "app" "lib")))
@@ -32,7 +32,7 @@
 (deftest core-mixed
   (let ((x (sat-var "x")))
     (multiple-value-bind (core unsat)
-        (unsat-core (f '(:implies "x" "y"))
+        (unsat-core* (f '(:implies "x" "y"))
                     :assumptions (list x)
                     :named (list (cons :no-y (f '(:not "y"))) (cons :z (f "z"))))
       (ok (eq t unsat))
@@ -56,7 +56,7 @@
                                        subset))
                        6))))
           (multiple-value-bind (core unsat)
-              (unsat-core (clauses->cnf clauses 6) :assumptions assumptions)
+              (unsat-core* (clauses->cnf clauses 6) :assumptions assumptions)
             (ok (eq (unsat-with assumptions) unsat) (format nil "instance ~D status" i))
             (when (and unsat (not (unsat-with nil)))
               (incf checked)

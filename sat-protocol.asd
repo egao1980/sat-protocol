@@ -1,6 +1,6 @@
 (defsystem "sat-protocol"
-  :version "0.4.0"
-  :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS and DRAT proof logging behind a CLOS SAT solver protocol (stack-sat)"
+  :version "0.5.0"
+  :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS, DRAT proof logging and certificates for optima and cores behind a CLOS SAT solver protocol (stack-sat)"
   :author "egao1980"
   :license "MIT"
   :depends-on ()
@@ -20,7 +20,9 @@
                ;; 0.3 (L2b-2)
                (:file "session")
                ;; 0.4: proof records around the backend GFs
-               (:file "proof-search"))
+               (:file "proof-search")
+               ;; 0.5: certificates for optima and cores
+               (:file "certificate"))
   :in-order-to ((test-op (test-op "sat-protocol/tests"))))
 
 ;;; The backend conformance suite. Backend test systems depend on it and run
@@ -32,6 +34,9 @@
   :components ((:file "package")
                (:file "reference")
                (:file "optimum")
+               ;; 0.4 proof checkers, 0.5 certificate checkers (the tests below use them)
+               (:file "proof-check")
+               (:file "certificate-check")
                (:file "solve-test")
                (:file "solve-all-test")
                (:file "minimize-test")
@@ -48,7 +53,6 @@
                (:file "session-reference")
                (:file "session-test")
                ;; 0.4 (proofs)
-               (:file "proof-check")
                (:file "proof-test")))
 
 (defsystem "sat-protocol/tests"
@@ -68,7 +72,9 @@
                ;; 0.3 (L2b-2)
                (:file "session-protocol-test")
                ;; 0.4 (proofs)
-               (:file "proof-protocol-test"))
+               (:file "proof-protocol-test")
+               ;; 0.5 (certificates)
+               (:file "certificate-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :sat-protocol/tests :run-with-reference-backend)
                       (error "tests failed for ~A" (component-name c)))))

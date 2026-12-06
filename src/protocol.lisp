@@ -128,6 +128,11 @@
 ;;;; 0.4: SOLVE, MINIMIZE and UNSAT-CORE take :PROOF (NIL, a PROOF-SINK or an
 ;;;; output stream), and BACKEND-FEATURES names what a backend can do (:PROOF:
 ;;;; it logs DRAT lines). The rules are in proof.lisp.
+;;;;
+;;;; 0.5: MINIMIZE :CERTIFICATE T returns a fourth value, the certificate of a
+;;;; proven optimum, and UNSAT-CORE :CERTIFICATE T a third, the certificate of
+;;;; the core (DRAT proofs; a backend with :PROOF). The rules are in
+;;;; certificate.lisp.
 
 (in-package #:sat-protocol)
 
@@ -419,7 +424,7 @@ when FILL is a function, else left out."
                                 (values nil nil))))))))))
 
 (defun minimize (formula objective &key assumptions backend (strategy :linear-bdd)
-                         budget timeout order phase hint proof)
+                         budget timeout order phase hint proof certificate)
   ;; 0.2 arguments: minimize.lisp. The 0.1 path below is GIVEN.
   (when (or (not (eq strategy :linear-bdd)) budget timeout order phase hint
             (and (consp objective) (eq (first objective) :lex)))
@@ -427,10 +432,11 @@ when FILL is a function, else left out."
       (%minimize-front formula objective
                        :assumptions assumptions :backend backend :strategy strategy
                        :budget budget :timeout timeout :order order :phase phase :hint hint
-                       :proof proof)))
+                       :proof proof :certificate certificate)))
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
            (sink (%proof-sink proof backend))
+           (certify (and certificate (%require-proof backend)))
            (cnf (%working-cnf formula))
            (ints-objective
             (mapcar (lambda (entry)
@@ -443,14 +449,19 @@ when FILL is a function, else left out."
       (multiple-value-bind (literals cost optimal-p)
           (%with-proof (sink)
             (backend-minimize backend cnf ints-objective :assumptions ints))
-        (if cost
-            (values (%model cnf literals (constantly nil)) cost optimal-p)
-            (values nil nil))))))
+        (cond ((not cost) (values nil nil))
+              (certify
+               (values (%model cnf literals (constantly nil)) cost optimal-p
+                       (and optimal-p
+                            (certify-optimum backend cnf ints-objective literals
+                                             :assumptions ints))))
+              (t (values (%model cnf literals (constantly nil)) cost optimal-p)))))))
 
-(defun unsat-core (formula &key assumptions named backend (minimal t) proof)
+(defun unsat-core (formula &key assumptions named backend (minimal t) proof certificate)
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
            (sink (%proof-sink proof backend))
+           (certify (and certificate (%require-proof backend)))
            (cnf (%working-cnf formula))
            (ints (%integer-literals cnf assumptions))
            (selectors
@@ -471,10 +482,13 @@ when FILL is a function, else left out."
                 (backend-final-conflict backend cnf all))) ; 0.2
         (if unsat
             ;; By position: CORE is a subsequence of ALL, so walk both.
-            (values (loop for i in all
-                          for object in objects
-                          when (and core (eql i (first core)))
-                            collect object
-                            and do (pop core))
-                    t)
+            (let* ((ints-core core)
+                   (found (loop for i in all
+                                for object in objects
+                                when (and core (eql i (first core)))
+                                  collect object
+                                  and do (pop core))))
+              (if certify
+                  (values found t (certify-core backend cnf all ints-core))
+                  (values found t)))
             (values nil nil))))))

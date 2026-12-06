@@ -173,6 +173,22 @@
    #:drat-sink
    #:make-drat-sink
    #:write-drat
-   #:read-drat))
+   #:read-drat
+
+   ;; certificates (src/certificate.lisp, 0.5)
+   #:optimum-certificate
+   #:core-certificate
+   #:certify-optimum
+   #:certify-core
+   #:certificate-cnf
+   #:certificate-assumptions
+   #:certificate-objective
+   #:certificate-literals
+   #:certificate-costs
+   #:certificate-encoding
+   #:certificate-proofs
+   #:certificate-inputs
+   #:certificate-core
+   #:certificate-proof))
 
 (in-package #:sat-protocol)

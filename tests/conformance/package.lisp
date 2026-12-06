@@ -114,7 +114,12 @@
    #:logging-backend-p
    #:*proof-checks*
    #:define-proof-check
-   #:run-proof-checks))
+   #:run-proof-checks
+   ;; 0.5 certificates (certificate-check.lisp)
+   #:check-optimum-certificate
+   #:check-core-certificate
+   #:minimize*
+   #:unsat-core*))
 
 (in-package #:sat-protocol/conformance)
 

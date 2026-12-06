@@ -9,33 +9,33 @@
      (:linear-bdd) (:linear-totalizer) (:stratified) (:core-guided))
   (testing "level order decides"
     (multiple-value-bind (model cost optimal-p)
-        (minimize (f '(:or "a" "b")) (list :lex (list (cons 1 "a")) (list (cons 1 "b")))
+        (minimize* (f '(:or "a" "b")) (list :lex (list (cons 1 "a")) (list (cons 1 "b")))
                   :strategy strategy)
       (ok (equal '(0 1) cost))
       (ok (eq t optimal-p))
       (ok (equal '(("a" . nil) ("b" . t)) model)))
     (multiple-value-bind (model cost)
-        (minimize (f '(:or "a" "b")) (list :lex (list (cons 1 "b")) (list (cons 1 "a")))
+        (minimize* (f '(:or "a" "b")) (list :lex (list (cons 1 "b")) (list (cons 1 "a")))
                   :strategy strategy)
       (ok (equal '(0 1) cost))
       (ok (equal '(("a" . t) ("b" . nil)) model))))
   (testing "not a weighted sum: level 1 wins whatever level 2 costs"
     (multiple-value-bind (model cost optimal-p)
-        (minimize (f '(:or "a" "c")) (list :lex (list (cons 1 "a")) (list (cons 10 "c")))
+        (minimize* (f '(:or "a" "c")) (list :lex (list (cons 1 "a")) (list (cons 10 "c")))
                   :strategy strategy)
       (ok (equal '(0 10) cost))
       (ok (eq t optimal-p))
       (ok (equal '(nil t) (multiple-value-list (model-value model "a"))))))
   (testing "one level: a list of one cost"
     (multiple-value-bind (model cost optimal-p)
-        (minimize (f '(:or "a" "b")) (list :lex (list (cons 2 "a") (cons 3 "b")))
+        (minimize* (f '(:or "a" "b")) (list :lex (list (cons 2 "a") (cons 3 "b")))
                   :strategy strategy)
       (ok (equal '(2) cost))
       (ok (eq t optimal-p))
       (ok (sexp-eval '(:or "a" "b") model))))
   (testing "a literal in several levels; an empty level"
     (multiple-value-bind (model cost optimal-p)
-        (minimize (f '(:or "a" "b"))
+        (minimize* (f '(:or "a" "b"))
                   (list :lex (list (cons 1 "a")) nil (list (cons 2 "a") (cons 1 "b")))
                   :strategy strategy)
       (ok (equal '(0 0 1) cost))
@@ -44,14 +44,14 @@
   (testing "unsatisfiable: exactly two values"
     (ok (equal '(nil nil)
                (multiple-value-list
-                (minimize (f '(:and "a" (:not "a")))
+                (minimize* (f '(:and "a" (:not "a")))
                           (list :lex (list (cons 1 "a")) (list (cons 1 "b")))
                           :strategy strategy)))))
   (testing "a fresh cost list"
     (let ((objective (list :lex (list (cons 1 "a")) (list (cons 1 "b")))))
-      (let ((cost (nth-value 1 (minimize (f '(:or "a" "b")) objective :strategy strategy))))
+      (let ((cost (nth-value 1 (minimize* (f '(:or "a" "b")) objective :strategy strategy))))
         (setf (first cost) 99))
-      (ok (equal '(0 1) (nth-value 1 (minimize (f '(:or "a" "b")) objective :strategy strategy)))))))
+      (ok (equal '(0 1) (nth-value 1 (minimize* (f '(:or "a" "b")) objective :strategy strategy)))))))
 
 (deftest-parametrize lex-random-against-brute-force
     ((strategy)
@@ -64,7 +64,7 @@
                            collect (random-int-objective rng 7 (+ 2 (rng-int rng 3)) '(1 2 3 5))))
              (best (brute-lex-optimum clauses 7 levels)))
         (multiple-value-bind (model cost optimal-p)
-            (minimize (clauses->cnf clauses 7)
+            (minimize* (clauses->cnf clauses 7)
                       (cons :lex (mapcar #'int-objective->literals levels))
                       :strategy strategy)
           (ok (equal best cost) (format nil "~A instance ~D: ~S" strategy i best))
@@ -77,7 +77,7 @@
     (ok (plusp checked))))
 
 (deftest lex-bad-objectives
-  (ok (signals (minimize (f "a") (list :lex)) 'type-error) "no level")
-  (ok (signals (minimize (f "a") (list :lex 3)) 'type-error) "a level that is not a list")
-  (ok (signals (minimize (f "a") (list :lex (list 3))) 'type-error) "an entry that is not a cons")
-  (ok (signals (minimize (f "a") (list :lex (list (cons -1 "a")))) 'type-error) "a negative weight"))
+  (ok (signals (minimize* (f "a") (list :lex)) 'type-error) "no level")
+  (ok (signals (minimize* (f "a") (list :lex 3)) 'type-error) "a level that is not a list")
+  (ok (signals (minimize* (f "a") (list :lex (list 3))) 'type-error) "an entry that is not a cons")
+  (ok (signals (minimize* (f "a") (list :lex (list (cons -1 "a")))) 'type-error) "a negative weight"))

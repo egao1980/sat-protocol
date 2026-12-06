@@ -2,7 +2,7 @@
 
 Propositional satisfiability for [cl-stack](https://github.com/egao1980/cl-stack): a formula model, CNF conversion (Tseitin), DIMACS read/write, and a CLOS solver protocol with `solve`, `solve-all`, `minimize` (weighted preferences), assumptions, unsat cores and pluggable decision order. Errors are CLHS conditions with restarts.
 
-**Status:** 0.1.0 released (slice L2, Track L); 0.2.0 (slice L2b-1); 0.3.0 (slice L2b-2, incremental sessions); **0.4.0** (proof logging, [cl-stack#615](https://github.com/egao1980/cl-stack/issues/615)). Brief: [cl-stack/docs/capabilities/logic.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/logic.md). First backend: [`sat-backend-dpll`](https://github.com/egao1980/sat-backend-dpll). Independent of logic-protocol.
+**Status:** 0.1.0 released (slice L2, Track L); 0.2.0 (slice L2b-1); 0.3.0 (slice L2b-2, incremental sessions); 0.4.0 (proof logging); **0.5.0** (certificates for optima and cores; both [cl-stack#615](https://github.com/egao1980/cl-stack/issues/615)). Brief: [cl-stack/docs/capabilities/logic.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/logic.md). First backend: [`sat-backend-dpll`](https://github.com/egao1980/sat-backend-dpll). Independent of logic-protocol.
 
 0.2.0 adds cardinality and pseudo-Boolean constraints (`sat-at-most-one`, `sat-exactly-one`, `sat-at-most-k`, `sat-at-least-k`, `sat-pb-at-most` with `:encoding :pairwise | :sequential | :totalizer | :bdd`, and `cnf-add-*` over integer literals), `minimize` strategies (`:linear-bdd`, `:linear-totalizer`, `:stratified`, `:core-guided`), `:budget` / `:timeout` with a best-so-far result `(values model cost optimal-p)`, `:hint`, `:order` / `:phase`, lexicographic objectives `(:lex o1 o2 ...)`, and `backend-final-conflict` (a cheap core). Every 0.1 call keeps its meaning. The exact rules are in the headers of `src/cardinality.lisp`, `src/minimize.lisp` and `src/protocol.lisp`.
 
@@ -42,11 +42,31 @@ A backend that logs proofs lists `:proof` in `(backend-features backend)`. Give 
 - Backends: read `*proof-sink*` once per search; when it is non-NIL, `proof-add` each learnt clause and `proof-delete` each dropped one. An UNSAT answer under assumptions ends with the clause of negated assumptions (the empty clause without assumptions). On a stateful session the records are cumulative, so kept learnt clauses must be RUP. The rules are in the header of `src/proof.lisp`.
 - `sat-protocol/conformance` has the checkers, written apart from every backend: `check-unsat-proof cnf proof &key assumptions` (forward RUP, RAT on the first literal; `T`, or `(values nil line reason)`), `check-model` and `check-proof-record`. Its proof checks run on any backend with the feature and skip on the others.
 
+## Certificates (0.5.0)
+
+A certificate is a claim plus DRAT proofs anyone can check. On a backend with `:proof`:
+
+```lisp
+(multiple-value-bind (model cost optimal-p certificate)
+    (minimize formula objective :certificate t)        ; any strategy, plain or :lex
+  (sat-protocol/conformance:check-optimum-certificate certificate))   ; => T
+
+(multiple-value-bind (core unsat certificate)
+    (unsat-core formula :assumptions as :named ns :certificate t)
+  (sat-protocol/conformance:check-core-certificate certificate))      ; => T
+```
+
+- Optimum: the model, its cost per level, and per level of positive cost a proof that the problem plus "earlier levels at their optimum, this level at most cost - 1" is UNSAT. The checker recomputes the costs from the model and builds the bound itself with `cnf-add-pb-at-most`.
+- Core: the core, the inputs it was drawn from, and a proof that the CNF under the core alone is UNSAT. The checker confirms every core member is an input.
+- `certify-optimum` and `certify-core` build them at index level (for backend tests). The certificate runs its own searches (one per level, one per core), whatever strategy found the answer; they never reach the call's `:proof` sink.
+- Trusted: the cardinality encodings (checked exhaustively on small scopes in `sat-protocol/tests`) and the mapping from formulas to CNF. The rules are in the header of `src/certificate.lisp`.
+- The conformance tests `minimize-`, `lex-`, `strategy-`, `core-` and `final-conflict-test` check certificates on every logging backend.
+
 ## Systems
 
 - `sat-protocol`: formulas (`sat-var`, `sat-and`, ..., constant folding), CNF (`to-cnf`), cardinality constraints, DIMACS, models, the backend GFs and the front ends. No dependencies.
-- `sat-protocol/conformance`: the Rove suite every backend runs on itself (`(sat-protocol/conformance:run-conformance backend)`), with `reference-backend`, a test oracle that ports cl-repository's naive search (`:propagate t` adds unit propagation), and the optimisation oracles (brute force, the weighted chain family and its dynamic-programming optimum). 0.3: the session checks (against brute force and the fresh front ends) and `reference-session-backend`, a stateful session over the reference search. 0.4: the proof checkers and proof checks; `(make-instance 'reference-backend :proof t)` logs proofs.
-- `sat-protocol/tests`: the protocol's own tests plus the conformance suite on `reference-backend` with unit propagation and proof logging. An optional cross-check runs drat-trim on the reference proofs when it is on `PATH` (or `$SAT_DRAT_TRIM`); otherwise it is skipped.
+- `sat-protocol/conformance`: the Rove suite every backend runs on itself (`(sat-protocol/conformance:run-conformance backend)`), with `reference-backend`, a test oracle that ports cl-repository's naive search (`:propagate t` adds unit propagation), and the optimisation oracles (brute force, the weighted chain family and its dynamic-programming optimum). 0.3: the session checks (against brute force and the fresh front ends) and `reference-session-backend`, a stateful session over the reference search. 0.4: the proof checkers and proof checks; `(make-instance 'reference-backend :proof t)` logs proofs. 0.5: the certificate checkers.
+- `sat-protocol/tests`: the protocol's own tests plus the conformance suite on `reference-backend` with unit propagation and proof logging. An optional cross-check runs drat-trim on the reference proofs when it is on `PATH` (or `$SAT_DRAT_TRIM`); otherwise it is skipped. 0.5: the encodings against brute force on every small scope (every bound, up to 6 variables), and the certificate front ends and checkers.
 
 ## License
 

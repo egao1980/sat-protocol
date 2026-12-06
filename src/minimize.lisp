@@ -121,6 +121,11 @@
 ;;;; (USE-BEST, CONTINUE, STORE-VALUE) before stopping. MINIMIZE and
 ;;;; BACKEND-MINIMIZE are unchanged.
 ;;;;
+;;;; ---------------------------------------------------- certificates, 0.5
+;;;; :CERTIFICATE T (0.1 and 0.2 paths): after a proven optimum, a fourth
+;;;; value from CERTIFY-OPTIMUM (certificate.lisp). The strategies are
+;;;; unchanged; the certificate comes from its own searches.
+;;;;
 ;;;; ------------------------------------------------------- backend level
 ;;;; BACKEND-MINIMIZE (protocol.lisp header) receives the same arguments at
 ;;;; index level: OBJECTIVE over integer literals (plain or (:lex ...)), HINT
@@ -199,7 +204,7 @@ become free user variables."
       (cnf-literal cnf element)))
 
 (defun %minimize-front (formula objective &key assumptions backend strategy budget timeout
-                                               order phase hint proof)
+                                               order phase hint proof certificate)
   "MINIMIZE with 0.2 arguments (protocol.lisp): every argument checked, then
 one BACKEND-MINIMIZE call at index level, then the complete MODEL."
   (catch '%sat-front-value
@@ -209,6 +214,7 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
     (check-type hint list)
     (let* ((backend (%resolve-backend backend formula))
            (sink (%proof-sink proof backend))
+           (certify (and certificate (%require-proof backend)))
            (cnf (%working-cnf formula))
            ;; Allocation order: objective, assumptions, hint.
            (ints-objective (%index-objective cnf objective))
@@ -223,9 +229,13 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
                               :assumptions ints :strategy strategy :budget budget
                               :timeout timeout :order order-hook :phase phase-hook
                               :hint ints-hint))
-        (if cost
-            (values (%model cnf literals (constantly nil)) cost optimal-p)
-            (values nil nil))))))
+        (cond ((not cost) (values nil nil))
+              (certify
+               (values (%model cnf literals (constantly nil)) cost optimal-p
+                       (and optimal-p
+                            (certify-optimum backend cnf ints-objective literals
+                                             :assumptions ints))))
+              (t (values (%model cnf literals (constantly nil)) cost optimal-p)))))))
 
 ;;; ------------------------------------------------------------ the search
 
