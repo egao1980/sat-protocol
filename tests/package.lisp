@@ -55,7 +55,12 @@
                 #:int-objective->literals
                 #:chain-session-fixture
                 #:chain-lex-objective
-                #:hint-chains)
+                #:hint-chains
+                ;; 0.4
+                #:check-unsat-proof
+                #:check-model
+                #:check-proof-record
+                #:run-proof-checks)
   (:export #:run-with-reference-backend))
 
 (in-package #:sat-protocol/tests)
@@ -63,7 +68,7 @@
 (defun run-with-reference-backend (&key (style :spec))
   "Run sat-protocol/tests and sat-protocol/conformance (on REFERENCE-BACKEND
 with unit propagation, 0.2) in one Rove run. Returns true when everything passes."
-  (let ((*sat-backend* (make-instance 'reference-backend :propagate t)))
+  (let ((*sat-backend* (make-instance 'reference-backend :propagate t :proof t)))
     (rove:run '("sat-protocol/conformance" "sat-protocol/tests") :style style)))
 
 (defun sx (formula)

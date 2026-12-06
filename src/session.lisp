@@ -210,7 +210,9 @@
    (model :initform nil :accessor %session-model
           :documentation "NIL, or a one-element list: the stored model.")
    (core :initform nil :accessor %session-core
-         :documentation "NIL, or a one-element list: the stored core."))
+         :documentation "NIL, or a one-element list: the stored core.")
+   (proof :initform nil :accessor %session-proof
+          :documentation "0.4: NIL, or the session's %SESSION-LOG (MAKE-SAT-SESSION :PROOF)."))
   (:documentation "An incremental SAT session: clauses that only grow, solved
 and minimised under per-call assumptions. See session.lisp."))
 
@@ -250,6 +252,11 @@ when TWO-VALUES."
        (if (%session-open ,s)
            (progn ,@body)
            ,(if two-values `(values (%closed ,s) nil) `(%closed ,s))))))
+
+(defun %session-sink (session)
+  "0.4: the user's sink of SESSION, or NIL."
+  (let ((log (%session-proof session)))
+    (and log (%log-sink log))))
 
 (defun %forget (session)
   "Clear the stored model and core."
@@ -344,14 +351,18 @@ marked closed. Default: nothing.")
 
 ;;; ------------------------------------------------------------ front ends
 
-(defun make-sat-session (&key backend)
+(defun make-sat-session (&key backend proof)
   "A new open session on BACKEND (else *SAT-BACKEND*, else SAT-NO-BACKEND) with
-no variable and no clause; BACKEND-SESSION-OPEN's value is its state."
+no variable and no clause; BACKEND-SESSION-OPEN's value is its state. PROOF
+(0.4): a sink for every search of the session (proof.lisp)."
   ;; USE-VALUE of SAT-NO-BACKEND throws (values VALUE NIL) here: the value only.
   (values
    (catch '%sat-front-value
      (let* ((backend (%resolve-backend backend nil))
+            (sink (%proof-sink proof backend))
             (session (make-instance 'sat-session :backend backend)))
+       (when sink
+         (setf (%session-proof session) (make-instance '%session-log :sink sink)))
        (setf (%session-state session) (backend-session-open backend session))
        session))))
 
@@ -434,8 +445,9 @@ NIL) with the final conflict stored as the core. See this file's header."
     (%forget session)
     (catch '%sat-front-value
       (multiple-value-bind (core unsat literals)
-          (backend-session-final-conflict (session-backend session) session assumptions
-                                          :budget budget)
+          (%with-proof ((%session-sink session))
+            (backend-session-final-conflict (session-backend session) session assumptions
+                                            :budget budget))
         (if unsat
             (progn
               (setf (%session-core session) (list (copy-list core)))
@@ -459,9 +471,10 @@ under ASSUMPTIONS, or (values NIL NIL). See this file's header."
       (%forget session)
       (catch '%sat-front-value
         (multiple-value-bind (literals cost optimal-p)
-            (backend-session-minimize (session-backend session) session objective
-                                      :assumptions assumptions :strategy strategy
-                                      :budget budget)
+            (%with-proof ((%session-sink session))
+              (backend-session-minimize (session-backend session) session objective
+                                        :assumptions assumptions :strategy strategy
+                                        :budget budget))
           (if cost
               (let ((model (%session-model-of session literals)))
                 (setf (%session-model session) (list model))
@@ -488,7 +501,8 @@ stored core is first made minimal (%MINIMAL-CORE), and replaces it."
             (t
              (when minimal
                (setf (%session-core session)
-                     (list (%minimal-core session (first stored)))))
+                     (list (%with-proof ((%session-sink session))
+                             (%minimal-core session (first stored))))))
              (values (copy-list (first (%session-core session))) t))))))
 
 (defun %minimal-core (session core)

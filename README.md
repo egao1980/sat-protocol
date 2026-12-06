@@ -2,7 +2,7 @@
 
 Propositional satisfiability for [cl-stack](https://github.com/egao1980/cl-stack): a formula model, CNF conversion (Tseitin), DIMACS read/write, and a CLOS solver protocol with `solve`, `solve-all`, `minimize` (weighted preferences), assumptions, unsat cores and pluggable decision order. Errors are CLHS conditions with restarts.
 
-**Status:** 0.1.0 released (slice L2, Track L); 0.2.0 (slice L2b-1); **0.3.0 contracted** (slice L2b-2, incremental sessions). Brief: [cl-stack/docs/capabilities/logic.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/logic.md). First backend: [`sat-backend-dpll`](https://github.com/egao1980/sat-backend-dpll). Independent of logic-protocol.
+**Status:** 0.1.0 released (slice L2, Track L); 0.2.0 (slice L2b-1); 0.3.0 (slice L2b-2, incremental sessions); **0.4.0** (proof logging, [cl-stack#615](https://github.com/egao1980/cl-stack/issues/615)). Brief: [cl-stack/docs/capabilities/logic.md](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/logic.md). First backend: [`sat-backend-dpll`](https://github.com/egao1980/sat-backend-dpll). Independent of logic-protocol.
 
 0.2.0 adds cardinality and pseudo-Boolean constraints (`sat-at-most-one`, `sat-exactly-one`, `sat-at-most-k`, `sat-at-least-k`, `sat-pb-at-most` with `:encoding :pairwise | :sequential | :totalizer | :bdd`, and `cnf-add-*` over integer literals), `minimize` strategies (`:linear-bdd`, `:linear-totalizer`, `:stratified`, `:core-guided`), `:budget` / `:timeout` with a best-so-far result `(values model cost optimal-p)`, `:hint`, `:order` / `:phase`, lexicographic objectives `(:lex o1 o2 ...)`, and `backend-final-conflict` (a cheap core). Every 0.1 call keeps its meaning. The exact rules are in the headers of `src/cardinality.lisp`, `src/minimize.lisp` and `src/protocol.lisp`.
 
@@ -21,11 +21,32 @@ Propositional satisfiability for [cl-stack](https://github.com/egao1980/cl-stack
 
 Every call answers as the fresh front-end call on `(session-cnf s)` with the same assumptions would. Clauses only grow; assumptions hold for one call. `session-model` and `session-unsat-core` describe the last answer. The backend GFs `backend-session-open`, `-add-clauses`, `-solve`, `-final-conflict`, `-minimize` and `-close` have default methods that re-solve from scratch, so every backend has sessions. A backend that keeps its own solver state (a stateful session) learns across calls, and `session-minimize` then runs its strategies through that state, with its bounds guarded by selector variables that are retired before it returns. With a `:budget`, a minimisation that has an incumbent signals `sat-budget-reached` (not an error): `use-best`, `continue` or `store-value`; unhandled, it returns the incumbent as `minimize` does. A closed session signals `sat-session-closed`. The rules are in the header of `src/session.lisp`.
 
+## Proofs (0.4.0)
+
+A backend that logs proofs lists `:proof` in `(backend-features backend)`. Give `:proof` to `solve`, `minimize`, `unsat-core` or `make-sat-session`, and every search the backend runs becomes one record: the CNF it saw (after `to-cnf` and the cardinality encodings), its assumptions, its DRAT lines and its answer.
+
+```lisp
+(let ((c (make-proof-collector)))
+  (solve (read-dimacs #p"php-4-3.cnf") :proof c)        ; => NIL, NIL
+  (let ((r (first (proof-records c))))
+    (proof-record-status r)                             ; => :UNSAT
+    (sat-protocol/conformance:check-unsat-proof
+     (proof-record-cnf r) (proof-record-lines r))))      ; => T
+
+(solve formula :proof *standard-output*)                 ; DRAT text, one block per search
+```
+
+- Sinks: `make-proof-collector` (records in memory), `make-drat-sink` (DRAT text; a stream given as `:proof` gets one), or your own `proof-sink` with `proof-begin` / `proof-add` / `proof-delete` / `proof-end`.
+- `write-drat` / `read-drat` for DRAT text. `proof-record-problem` is the record's CNF plus the assumptions as unit clauses: with `write-drat` of the record it is a DIMACS / DRAT pair for drat-trim and friends.
+- A backend without the feature signals `sat-proof-unsupported` (`continue`: no proof).
+- Backends: read `*proof-sink*` once per search; when it is non-NIL, `proof-add` each learnt clause and `proof-delete` each dropped one. An UNSAT answer under assumptions ends with the clause of negated assumptions (the empty clause without assumptions). On a stateful session the records are cumulative, so kept learnt clauses must be RUP. The rules are in the header of `src/proof.lisp`.
+- `sat-protocol/conformance` has the checkers, written apart from every backend: `check-unsat-proof cnf proof &key assumptions` (forward RUP, RAT on the first literal; `T`, or `(values nil line reason)`), `check-model` and `check-proof-record`. Its proof checks run on any backend with the feature and skip on the others.
+
 ## Systems
 
 - `sat-protocol`: formulas (`sat-var`, `sat-and`, ..., constant folding), CNF (`to-cnf`), cardinality constraints, DIMACS, models, the backend GFs and the front ends. No dependencies.
-- `sat-protocol/conformance`: the Rove suite every backend runs on itself (`(sat-protocol/conformance:run-conformance backend)`), with `reference-backend`, a test oracle that ports cl-repository's naive search (`:propagate t` adds unit propagation), and the optimisation oracles (brute force, the weighted chain family and its dynamic-programming optimum). 0.3: the session checks (against brute force and the fresh front ends) and `reference-session-backend`, a stateful session over the reference search.
-- `sat-protocol/tests`: the protocol's own tests plus the conformance suite on `reference-backend` with unit propagation.
+- `sat-protocol/conformance`: the Rove suite every backend runs on itself (`(sat-protocol/conformance:run-conformance backend)`), with `reference-backend`, a test oracle that ports cl-repository's naive search (`:propagate t` adds unit propagation), and the optimisation oracles (brute force, the weighted chain family and its dynamic-programming optimum). 0.3: the session checks (against brute force and the fresh front ends) and `reference-session-backend`, a stateful session over the reference search. 0.4: the proof checkers and proof checks; `(make-instance 'reference-backend :proof t)` logs proofs.
+- `sat-protocol/tests`: the protocol's own tests plus the conformance suite on `reference-backend` with unit propagation and proof logging. An optional cross-check runs drat-trim on the reference proofs when it is on `PATH` (or `$SAT_DRAT_TRIM`); otherwise it is skipped.
 
 ## License
 

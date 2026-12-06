@@ -13,11 +13,15 @@
 
 (in-package #:sat-protocol/conformance)
 
-(defun reference-search (clauses &key assumptions order phase budget propagate)
+(defun reference-search (clauses &key assumptions order phase budget propagate proof)
   "Search integer CLAUSES. Returns (values literals T) or (values NIL NIL).
 PROPAGATE (0.2): before each decision, assign the literal of the first unit
 clause (no true literal, one unassigned) and repeat; such literals are not
-decisions and are undone with the decision they follow."
+decisions and are undone with the decision they follow.
+PROOF (0.4): NIL, or a PROOF-SINK getting a DRAT proof: when a decision's value
+fails, the clause negating the assumptions and the decisions on the path
+(PROOF-ADD); after an UNSAT search, the negated assumptions (the empty clause
+when there are none). Each is RUP once the clauses of its children are in."
   (let ((assignment (make-hash-table))
         (decisions 0))
     (labels ((lit-value (lit)
@@ -40,14 +44,17 @@ decisions and are undone with the decision they follow."
                                 (setf cands (nconc (mapcar #'abs free) cands)))))))))
              (undo (vars)
                (dolist (v vars) (remhash v assignment)))
-             (search-node (implied)
+             (refuted (path)
+               ;; PATH: the assumptions and decisions (literals), newest first.
+               (when proof (proof-add proof (mapcar #'- path))))
+             (search-node (implied path)
                ;; IMPLIED: variables propagated since the last decision.
                (multiple-value-bind (cands unit) (candidates)
                  (cond ((eq cands :conflict) (undo implied) nil)
                        ((null cands) t)
                        ((and propagate unit)
                         (setf (gethash (abs unit) assignment) (plusp unit))
-                        (search-node (cons (abs unit) implied)))
+                        (search-node (cons (abs unit) implied) path))
                        (t
                         (when (and budget (>= decisions budget))
                           (setf budget (signal-budget-exceeded budget)))
@@ -57,24 +64,35 @@ decisions and are undone with the decision they follow."
                           (dolist (value (list first-value (not first-value))
                                          (progn (remhash var assignment) (undo implied) nil))
                             (setf (gethash var assignment) value)
-                            (when (search-node nil) (return t)))))))))
+                            (let ((path (cons (if value var (- var)) path)))
+                              (when (search-node nil path) (return t))
+                              (refuted path)))))))))
       (dolist (a assumptions)
         (let ((v (lit-value a)))
           (cond ((eq v :free) (setf (gethash (abs a) assignment) (plusp a)))
-                ((not v) (return-from reference-search (values nil nil))))))
-      (if (search-node nil)
+                ((not v)
+                 (refuted (reverse assumptions))
+                 (return-from reference-search (values nil nil))))))
+      (if (search-node nil (reverse assumptions))
           (values (loop for var being the hash-keys of assignment using (hash-value value)
                         collect (if value var (- var)))
                   t)
-          (values nil nil)))))
+          (progn (refuted (reverse assumptions))
+                 (values nil nil))))))
 
 (defclass reference-backend (sat-backend)
   ((propagate :initarg :propagate :initform nil :reader reference-backend-propagate
-              :documentation "0.2: unit propagation before each decision (see REFERENCE-SEARCH)."))
+              :documentation "0.2: unit propagation before each decision (see REFERENCE-SEARCH).")
+   (proof :initarg :proof :initform nil :reader reference-backend-proof
+          :documentation "0.4: advertise :PROOF and log each search to *PROOF-SINK*."))
   (:documentation "Test oracle: cl-repository's naive search over CNF (with
 :PROPAGATE T, plus unit propagation)."))
 
 (defmethod backend-solve ((backend reference-backend) cnf &key assumptions order phase budget)
   (reference-search (cnf-clauses cnf)
                     :assumptions assumptions :order order :phase phase :budget budget
-                    :propagate (reference-backend-propagate backend)))
+                    :propagate (reference-backend-propagate backend)
+                    :proof (and (reference-backend-proof backend) *proof-sink*)))
+
+(defmethod backend-features ((backend reference-backend))
+  (if (reference-backend-proof backend) '(:proof) '()))

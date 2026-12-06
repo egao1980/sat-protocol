@@ -105,7 +105,16 @@
    #:planted-binary
    #:session-script
    #:chain-session-fixture
-   #:hint-chains))
+   #:hint-chains
+   ;; 0.4 proofs (proof-check.lisp, proof-test.lisp)
+   #:reference-backend-proof
+   #:check-unsat-proof
+   #:check-model
+   #:check-proof-record
+   #:logging-backend-p
+   #:*proof-checks*
+   #:define-proof-check
+   #:run-proof-checks))
 
 (in-package #:sat-protocol/conformance)
 

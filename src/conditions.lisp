@@ -51,6 +51,12 @@
 ;;;;                        the whole call). Unhandled (SIGNAL returns), the call
 ;;;;                        takes USE-BEST, so a call without a handler returns
 ;;;;                        what MINIMIZE would: the incumbent, OPTIMAL-P NIL.
+;;;;
+;;;; 0.4 (proofs: the rules are in proof.lisp):
+;;;; SAT-PROOF-UNSUPPORTED  SOLVE, MINIMIZE, UNSAT-CORE or MAKE-SAT-SESSION got a
+;;;;                        :PROOF sink and the backend has no :PROOF in its
+;;;;                        BACKEND-FEATURES. Signalled before any search.
+;;;;                        CONTINUE: go on without a proof.
 
 (in-package #:sat-protocol)
 
@@ -119,6 +125,14 @@
                      (sat-budget-reached-budget c) (sat-budget-reached-cost c))))
   (:documentation "0.3: SESSION-MINIMIZE spent its budget and has an incumbent.
 Not an error: signalled with SIGNAL; unhandled, the call returns the incumbent."))
+
+(define-condition sat-proof-unsupported (sat-error)
+  ((backend :initarg :backend :reader sat-proof-unsupported-backend :initform nil))
+  (:report (lambda (c s)
+             (format s "SAT backend ~A cannot log proofs (no :PROOF in its BACKEND-FEATURES)"
+                     (sat-proof-unsupported-backend c))))
+  (:documentation "0.4: a front end got :PROOF and its backend cannot log one.
+CONTINUE: search without a proof."))
 
 ;;; Restart helpers. CL's USE-VALUE and CONTINUE cover the others.
 

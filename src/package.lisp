@@ -11,6 +11,11 @@
 ;;;; its front ends and the BACKEND-SESSION-* GFs, whose default methods solve
 ;;;; from scratch, plus the conditions SAT-SESSION-CLOSED and SAT-BUDGET-REACHED
 ;;;; (restart USE-BEST). Every 0.2 call keeps its meaning.
+;;;;
+;;;; 0.4.0 adds proof logging (src/proof.lisp): BACKEND-FEATURES, the :PROOF
+;;;; sink of SOLVE, MINIMIZE, UNSAT-CORE and MAKE-SAT-SESSION, proof records,
+;;;; DRAT read / write, and SAT-PROOF-UNSUPPORTED. Every 0.3 call keeps its
+;;;; meaning.
 
 (defpackage #:sat-protocol
   (:use #:cl)
@@ -142,6 +147,32 @@
    #:backend-session-solve
    #:backend-session-final-conflict
    #:backend-session-minimize
-   #:backend-session-close))
+   #:backend-session-close
+
+   ;; proofs (src/proof.lisp, src/proof-search.lisp, 0.4)
+   #:backend-features
+   #:sat-proof-unsupported
+   #:sat-proof-unsupported-backend
+   #:*proof-sink*
+   #:proof-sink
+   #:proof-begin
+   #:proof-add
+   #:proof-delete
+   #:proof-end
+   #:proof-collector
+   #:make-proof-collector
+   #:proof-records
+   #:proof-record
+   #:proof-record-cnf
+   #:proof-record-assumptions
+   #:proof-record-lines
+   #:proof-record-status
+   #:proof-record-literals
+   #:proof-record-core
+   #:proof-record-problem
+   #:drat-sink
+   #:make-drat-sink
+   #:write-drat
+   #:read-drat))
 
 (in-package #:sat-protocol)

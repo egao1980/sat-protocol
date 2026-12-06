@@ -124,6 +124,10 @@
 ;;;;
 ;;;; 0.3: incremental sessions (SAT-SESSION, its front ends and the
 ;;;; BACKEND-SESSION-* GFs) are specified in session.lisp.
+;;;;
+;;;; 0.4: SOLVE, MINIMIZE and UNSAT-CORE take :PROOF (NIL, a PROOF-SINK or an
+;;;; output stream), and BACKEND-FEATURES names what a backend can do (:PROOF:
+;;;; it logs DRAT lines). The rules are in proof.lisp.
 
 (in-package #:sat-protocol)
 
@@ -132,6 +136,11 @@
 
 (defclass sat-backend () ()
   (:documentation "Root class of SAT backends. Subclasses implement BACKEND-SOLVE."))
+
+(defgeneric backend-features (backend)
+  (:documentation "0.4: keywords naming the optional features BACKEND supports.
+:PROOF: it logs DRAT lines to *PROOF-SINK* (proof.lisp). Default: none.")
+  (:method ((backend sat-backend)) '()))
 
 (defgeneric backend-solve (backend cnf &key assumptions order phase budget)
   (:documentation "Search CNF. See the header of protocol.lisp."))
@@ -360,16 +369,18 @@ when FILL is a function, else left out."
         ((functionp phase) phase)
         (t (constantly nil))))
 
-(defun solve (formula &key assumptions order phase budget backend (complete t))
+(defun solve (formula &key assumptions order phase budget backend (complete t) proof)
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
+           (sink (%proof-sink proof backend))
            (cnf (%working-cnf formula))
            (ints (%integer-literals cnf assumptions))
            (order-hook (and order (%order-wrapper cnf order)))
            (phase-hook (and phase (%phase-wrapper cnf phase))))
       (multiple-value-bind (literals sat)
-          (backend-solve backend cnf :assumptions ints :order order-hook
-                                     :phase phase-hook :budget budget)
+          (%with-proof (sink)
+            (backend-solve backend cnf :assumptions ints :order order-hook
+                                       :phase phase-hook :budget budget))
         (if sat
             (values (%model cnf literals (and complete (%fill-function phase))) t)
             (values nil nil))))))
@@ -408,16 +419,18 @@ when FILL is a function, else left out."
                                 (values nil nil))))))))))
 
 (defun minimize (formula objective &key assumptions backend (strategy :linear-bdd)
-                         budget timeout order phase hint)
+                         budget timeout order phase hint proof)
   ;; 0.2 arguments: minimize.lisp. The 0.1 path below is GIVEN.
   (when (or (not (eq strategy :linear-bdd)) budget timeout order phase hint
             (and (consp objective) (eq (first objective) :lex)))
     (return-from minimize
       (%minimize-front formula objective
                        :assumptions assumptions :backend backend :strategy strategy
-                       :budget budget :timeout timeout :order order :phase phase :hint hint)))
+                       :budget budget :timeout timeout :order order :phase phase :hint hint
+                       :proof proof)))
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
+           (sink (%proof-sink proof backend))
            (cnf (%working-cnf formula))
            (ints-objective
             (mapcar (lambda (entry)
@@ -428,14 +441,16 @@ when FILL is a function, else left out."
                     objective))
            (ints (%integer-literals cnf assumptions)))
       (multiple-value-bind (literals cost optimal-p)
-          (backend-minimize backend cnf ints-objective :assumptions ints)
+          (%with-proof (sink)
+            (backend-minimize backend cnf ints-objective :assumptions ints))
         (if cost
             (values (%model cnf literals (constantly nil)) cost optimal-p)
             (values nil nil))))))
 
-(defun unsat-core (formula &key assumptions named backend (minimal t))
+(defun unsat-core (formula &key assumptions named backend (minimal t) proof)
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
+           (sink (%proof-sink proof backend))
            (cnf (%working-cnf formula))
            (ints (%integer-literals cnf assumptions))
            (selectors
@@ -450,9 +465,10 @@ when FILL is a function, else left out."
            (all (append ints selectors))
            (objects (append assumptions (mapcar #'car named))))
       (multiple-value-bind (core unsat)
-          (if minimal
-              (backend-unsat-core backend cnf all)
-              (backend-final-conflict backend cnf all)) ; 0.2
+          (%with-proof (sink)
+            (if minimal
+                (backend-unsat-core backend cnf all)
+                (backend-final-conflict backend cnf all))) ; 0.2
         (if unsat
             ;; By position: CORE is a subsequence of ALL, so walk both.
             (values (loop for i in all
