@@ -1,6 +1,6 @@
 (defsystem "sat-protocol"
-  :version "0.3.0"
-  :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions and DIMACS behind a CLOS SAT solver protocol (stack-sat)"
+  :version "0.4.0"
+  :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS and DRAT proof logging behind a CLOS SAT solver protocol (stack-sat)"
   :author "egao1980"
   :license "MIT"
   :depends-on ()
@@ -12,11 +12,15 @@
                (:file "cnf")
                (:file "cardinality")
                (:file "dimacs")
+               ;; 0.4 (proofs): sinks, records, DRAT
+               (:file "proof")
                (:file "model")
                (:file "protocol")
                (:file "minimize")
                ;; 0.3 (L2b-2)
-               (:file "session"))
+               (:file "session")
+               ;; 0.4: proof records around the backend GFs
+               (:file "proof-search"))
   :in-order-to ((test-op (test-op "sat-protocol/tests"))))
 
 ;;; The backend conformance suite. Backend test systems depend on it and run
@@ -42,10 +46,15 @@
                (:file "final-conflict-test")
                ;; 0.3 (L2b-2)
                (:file "session-reference")
-               (:file "session-test")))
+               (:file "session-test")
+               ;; 0.4 (proofs)
+               (:file "proof-check")
+               (:file "proof-test")))
 
 (defsystem "sat-protocol/tests"
-  :depends-on ("sat-protocol" "sat-protocol/conformance" (:version "rove" "0.11.1"))
+  :depends-on ("sat-protocol" "sat-protocol/conformance" (:version "rove" "0.11.1")
+               ;; the optional drat-trim cross-check runs it
+               "process-backend-uiop")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -57,7 +66,9 @@
                (:file "cardinality-test")
                (:file "minimize-protocol-test")
                ;; 0.3 (L2b-2)
-               (:file "session-protocol-test"))
+               (:file "session-protocol-test")
+               ;; 0.4 (proofs)
+               (:file "proof-protocol-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :sat-protocol/tests :run-with-reference-backend)
                       (error "tests failed for ~A" (component-name c)))))

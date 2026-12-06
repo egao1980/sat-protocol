@@ -199,7 +199,7 @@ become free user variables."
       (cnf-literal cnf element)))
 
 (defun %minimize-front (formula objective &key assumptions backend strategy budget timeout
-                                               order phase hint)
+                                               order phase hint proof)
   "MINIMIZE with 0.2 arguments (protocol.lisp): every argument checked, then
 one BACKEND-MINIMIZE call at index level, then the complete MODEL."
   (catch '%sat-front-value
@@ -208,6 +208,7 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
     (check-type timeout (or null (real 0 *)))
     (check-type hint list)
     (let* ((backend (%resolve-backend backend formula))
+           (sink (%proof-sink proof backend))
            (cnf (%working-cnf formula))
            ;; Allocation order: objective, assumptions, hint.
            (ints-objective (%index-objective cnf objective))
@@ -217,10 +218,11 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
            (order-hook (and order (%order-wrapper cnf order)))
            (phase-hook (and phase (%phase-wrapper cnf phase))))
       (multiple-value-bind (literals cost optimal-p)
-          (backend-minimize backend cnf ints-objective
-                            :assumptions ints :strategy strategy :budget budget
-                            :timeout timeout :order order-hook :phase phase-hook
-                            :hint ints-hint)
+          (%with-proof (sink)
+            (backend-minimize backend cnf ints-objective
+                              :assumptions ints :strategy strategy :budget budget
+                              :timeout timeout :order order-hook :phase phase-hook
+                              :hint ints-hint))
         (if cost
             (values (%model cnf literals (constantly nil)) cost optimal-p)
             (values nil nil))))))

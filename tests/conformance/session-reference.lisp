@@ -56,7 +56,8 @@ protocol pushed, searched from scratch on every session call (no learning)."))
     (incf (rss-calls state))
     (reference-search (coerce (rss-clauses state) 'list)
                       :assumptions assumptions :order order :phase phase :budget budget
-                      :propagate (reference-backend-propagate backend))))
+                      :propagate (reference-backend-propagate backend)
+                      :proof (and (reference-backend-proof backend) *proof-sink*))))
 
 (defmethod backend-session-solve ((backend reference-session-backend) session
                                   &key assumptions order phase budget)
