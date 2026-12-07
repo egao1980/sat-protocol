@@ -19,6 +19,10 @@
 ;;;; session-test.lisp: sessions against brute force and the fresh front-end
 ;;;; calls. Its checks are functions too (DEFINE-SESSION-CHECK), so a suite can
 ;;;; run them on a second backend with RUN-SESSION-CHECKS.
+;;;;
+;;;; 0.6 adds session-replay.lisp: the frozen traces of the session model
+;;;; (sat-protocol/spec, a DEFSPEC) replayed on *SAT-BACKEND* through an MBT
+;;;; driver (spec-protocol.mbt). It is a session check too.
 
 (defpackage #:sat-protocol/conformance
   (:use #:cl #:rove #:sat-protocol)
@@ -119,7 +123,14 @@
    #:check-optimum-certificate
    #:check-core-certificate
    #:minimize*
-   #:unsat-core*))
+   #:unsat-core*
+   ;; 0.6 session model replay (session-replay.lisp)
+   #:session-driver
+   #:make-session-driver
+   #:close-driver-sessions
+   #:session-trace-files
+   #:read-session-traces
+   #:replay-session-traces))
 
 (in-package #:sat-protocol/conformance)
 

@@ -1,5 +1,5 @@
 (defsystem "sat-protocol"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS, DRAT proof logging and certificates for optima and cores behind a CLOS SAT solver protocol (stack-sat)"
   :author "egao1980"
   :license "MIT"
@@ -28,7 +28,9 @@
 ;;; The backend conformance suite. Backend test systems depend on it and run
 ;;; it with their backend (sat-protocol/conformance:run-conformance).
 (defsystem "sat-protocol/conformance"
-  :depends-on ("sat-protocol" (:version "rove" "0.11.1"))
+  :depends-on ("sat-protocol" (:version "rove" "0.11.1")
+               ;; 0.6: ITF trace replay (session-replay.lisp)
+               "spec-protocol" "json-backend-jzon")
   :pathname "tests/conformance"
   :serial t
   :components ((:file "package")
@@ -53,12 +55,25 @@
                (:file "session-reference")
                (:file "session-test")
                ;; 0.4 (proofs)
-               (:file "proof-test")))
+               (:file "proof-test")
+               ;; 0.6: the session model's frozen traces on *SAT-BACKEND*
+               (:file "session-replay")))
+
+;;; 0.6: the formal model of SAT-SESSION (a DEFSPEC; Quint text by
+;;; spec-backend-quint). Its traces are frozen in tests/conformance/traces/.
+(defsystem "sat-protocol/spec"
+  :depends-on ("spec-protocol")
+  :pathname "tests/spec"
+  :serial t
+  :components ((:file "package")
+               (:file "session-spec")))
 
 (defsystem "sat-protocol/tests"
   :depends-on ("sat-protocol" "sat-protocol/conformance" (:version "rove" "0.11.1")
                ;; the optional drat-trim cross-check runs it
-               "process-backend-uiop")
+               "process-backend-uiop"
+               ;; 0.6: the session model (emit, simulate, verify, replay)
+               "sat-protocol/spec" "spec-backend-quint" "json-backend-jzon")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -74,7 +89,9 @@
                ;; 0.4 (proofs)
                (:file "proof-protocol-test")
                ;; 0.5 (certificates)
-               (:file "certificate-test"))
+               (:file "certificate-test")
+               ;; 0.6 (session model)
+               (:file "session-spec-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :sat-protocol/tests :run-with-reference-backend)
                       (error "tests failed for ~A" (component-name c)))))

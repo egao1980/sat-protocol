@@ -10,6 +10,9 @@
 ;;;; check run a second time on it).
 ;;;; 0.4: proof-protocol-test. 0.5: certificate-test (the encodings on every
 ;;;; small scope, the certificate front ends, damaged certificates).
+;;;; 0.6: session-spec-test (the session model: golden Quint text, its CLOS
+;;;; projection on the frozen traces, divergence on a damaged trace, and with
+;;;; quint on PATH fresh simulations replayed on both reference backends).
 
 (defpackage #:sat-protocol/tests
   (:use #:cl #:rove #:sat-protocol)
@@ -62,7 +65,14 @@
                 #:check-unsat-proof
                 #:check-model
                 #:check-proof-record
-                #:run-proof-checks)
+                #:run-proof-checks
+                ;; 0.6
+                #:session-driver
+                #:make-session-driver
+                #:close-driver-sessions
+                #:session-trace-files
+                #:read-session-traces
+                #:replay-session-traces)
   (:export #:run-with-reference-backend))
 
 (in-package #:sat-protocol/tests)
