@@ -167,15 +167,15 @@ the active clauses plus its user literals are unsatisfiable."
 (defun %observed-stack (sut max-depth)
   "Level -> clauses, read back from SESSION-CNF: a clause without a selector
 literal is level 0, one with the negation of open selector i is level i (the
-selector dropped); popped levels and pop units are left out."
+selector dropped; the unit (-s_i) is the empty clause at level i); popped
+levels and pop units are left out."
   (let* ((open (reverse (replay-sut-selectors sut)))       ; level 1 first
          (levels (make-array (1+ max-depth) :initial-element '())))
     (dolist (clause (cnf-clauses (session-cnf (replay-sut-session sut))))
       (let ((selector-lits (remove-if (lambda (l) (<= (abs l) +spec-vars+)) clause)))
         (cond ((null selector-lits) (push clause (aref levels 0)))
               ((and (= 1 (length selector-lits)) (minusp (first selector-lits))
-                    (member (- (first selector-lits)) open)
-                    (rest clause))
+                    (member (- (first selector-lits)) open))
                (push (remove (first selector-lits) clause)
                      (aref levels (1+ (position (- (first selector-lits)) open))))))))
     (apply #'spec-protocol:make-map

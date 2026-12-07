@@ -222,7 +222,8 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
            (ints-hint (mapcar (lambda (element) (%hint-literal cnf element)) hint))
            ;; Built now: a bad :PHASE signals SAT-ERROR before any search.
            (order-hook (and order (%order-wrapper cnf order)))
-           (phase-hook (and phase (%phase-wrapper cnf phase))))
+           (phase-hook (and phase (%phase-wrapper cnf phase)))
+           (start (get-internal-real-time)))
       (multiple-value-bind (literals cost optimal-p)
           (%with-proof (sink)
             (backend-minimize backend cnf ints-objective
@@ -234,8 +235,15 @@ one BACKEND-MINIMIZE call at index level, then the complete MODEL."
                (values (%model cnf literals (constantly nil)) cost optimal-p
                        (and optimal-p
                             (certify-optimum backend cnf ints-objective literals
-                                             :assumptions ints))))
+                                             :assumptions ints :budget budget
+                                             :timeout (%time-left timeout start)))))
               (t (values (%model cnf literals (constantly nil)) cost optimal-p)))))))
+
+(defun %time-left (timeout start)
+  "0.6.1: what is left of TIMEOUT seconds since START (internal real time),
+at least 0; NIL for no TIMEOUT."
+  (and timeout
+       (max 0 (- timeout (/ (- (get-internal-real-time) start) internal-time-units-per-second)))))
 
 ;;; ------------------------------------------------------------ the search
 

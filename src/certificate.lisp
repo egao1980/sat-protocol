@@ -6,8 +6,11 @@
 ;;;; backend.
 ;;;;
 ;;;; Optimum. (certify-optimum backend cnf objective literals &key assumptions
-;;;; (encoding :auto)) -> an OPTIMUM-CERTIFICATE, or NIL when a model cheaper
-;;;; than LITERALS exists (the claim is false). OBJECTIVE: plain or (:lex O1
+;;;; (encoding :auto) budget timeout) -> an OPTIMUM-CERTIFICATE, or NIL when a
+;;;; model cheaper than LITERALS exists (the claim is false). 0.6.1: BUDGET (the
+;;;; most decisions over its searches) and TIMEOUT (seconds) bound the searches,
+;;;; metered as MINIMIZE does; out of them: (values NIL :BUDGET) or (values NIL
+;;;; :TIMEOUT). OBJECTIVE: plain or (:lex O1
 ;;;; ... On) over integer literals of CNF, as BACKEND-MINIMIZE takes it.
 ;;;; LITERALS: the model (integer literals), with a value for every objective
 ;;;; variable. COSTS: LITERALS' cost per level, from the entries as given.
@@ -39,7 +42,9 @@
 ;;;; satisfiable problem still returns (values NIL NIL). Both need a backend
 ;;;; with :PROOF: else SAT-PROOF-UNSUPPORTED before any search (CONTINUE: no
 ;;;; certificate). The certificate searches log to their own collector, never
-;;;; to the :PROOF sink of the call.
+;;;; to the :PROOF sink of the call. 0.6.1: MINIMIZE :BUDGET gives them a budget
+;;;; of their own (the same size), :TIMEOUT the seconds left of the call; out of
+;;;; them, the fourth value is NIL.
 ;;;;
 ;;;; Trusted: the checker builds the bound problem with CNF-ADD-PB-AT-MOST,
 ;;;; so the encodings of cardinality.lisp are part of the trusted base
@@ -86,13 +91,48 @@ under the core alone is UNSAT (certificate.lisp)."))
   (loop for (weight . literal) in level
         when (eq (gethash (abs literal) table) (plusp literal)) sum weight))
 
-(defun %logged-search (backend cnf assumptions)
+(defstruct (%cert-meter (:constructor %make-cert-meter (budget timeout)) (:conc-name %cm-)
+                        (:copier nil) (:predicate nil))
+  "0.6.1: the limits of one certificate's searches (sat-protocol#16)."
+  budget timeout
+  (start (get-internal-real-time))
+  (used 0)                              ; decisions so far
+  (searches 0)
+  (tag (list '%cert-stop)))             ; thrown to with :BUDGET or :TIMEOUT
+
+(defun %cert-exhausted (meter)
+  "NIL while both limits allow one more decision or search; else :BUDGET or
+:TIMEOUT."
+  (let ((budget (%cm-budget meter)) (timeout (%cm-timeout meter)))
+    (cond ((and budget (>= (%cm-used meter) budget)) :budget)
+          ((and timeout (>= (- (get-internal-real-time) (%cm-start meter))
+                            (* timeout internal-time-units-per-second)))
+           :timeout))))
+
+(defun %cert-check (meter)
+  (let ((which (%cert-exhausted meter)))
+    (when which (throw (%cm-tag meter) which))))
+
+(defun %logged-search (backend cnf assumptions &optional meter)
   "BACKEND-SOLVE on CNF under ASSUMPTIONS with a fresh collector: (values
-record sat-p)."
+record sat-p). With METER: checked before each search but the first and before
+each decision (an integer :BUDGET stepped with STORE-VALUE, as MINIMIZE's
+meter); out of limits it throws to the meter's tag."
   (let ((collector (make-proof-collector)))
-    (let ((sat (nth-value 1 (%with-proof (collector)
-                              (backend-solve backend cnf :assumptions assumptions)))))
-      (values (first (proof-records collector)) sat))))
+    (flet ((run ()
+             (if meter
+                 (progn
+                   (when (plusp (%cm-searches meter)) (%cert-check meter))
+                   (incf (%cm-searches meter))
+                   (handler-bind ((sat-budget-exceeded
+                                    (lambda (c)
+                                      (%cert-check meter)
+                                      (incf (%cm-used meter))
+                                      (store-value (1+ (sat-budget-exceeded-budget c)) c))))
+                     (backend-solve backend cnf :assumptions assumptions :budget 0)))
+                 (backend-solve backend cnf :assumptions assumptions))))
+      (let ((sat (nth-value 1 (%with-proof (collector) (run)))))
+        (values (first (proof-records collector)) sat)))))
 
 (defun %require-proof (backend)
   "T when BACKEND logs proofs; else SAT-PROOF-UNSUPPORTED (CONTINUE: NIL)."
@@ -102,11 +142,28 @@ record sat-p)."
           :report "Go on without a certificate."
           nil))))
 
-(defun certify-optimum (backend cnf objective literals &key assumptions (encoding :auto))
+(defun certify-optimum (backend cnf objective literals
+                        &key assumptions (encoding :auto) budget timeout)
   "An OPTIMUM-CERTIFICATE for LITERALS as an optimum of OBJECTIVE over CNF
-under ASSUMPTIONS, or NIL when a cheaper model exists (certificate.lisp)."
+under ASSUMPTIONS, or NIL when a cheaper model exists (certificate.lisp).
+BUDGET / TIMEOUT (0.6.1) bound the searches: out of them, (values NIL :BUDGET)
+or (values NIL :TIMEOUT)."
   (check-type encoding %encoding)
+  (check-type budget (or null (integer 0 *)))
+  (check-type timeout (or null (real 0 *)))
   (when (%require-proof backend)
+    (let ((meter (and (or budget timeout) (%make-cert-meter budget timeout))))
+      (if meter
+          (let* ((certificate nil)
+                 (which (catch (%cm-tag meter)
+                          (setf certificate (%certify-optimum backend cnf objective literals
+                                                              assumptions encoding meter))
+                          :done)))
+            (if (eq which :done) certificate (values nil which)))
+          (%certify-optimum backend cnf objective literals assumptions encoding nil)))))
+
+(defun %certify-optimum (backend cnf objective literals assumptions encoding meter)
+  (block certify-optimum
     (let ((table (make-hash-table))
           (levels (%objective-levels objective)))
       (dolist (l literals)
@@ -124,7 +181,7 @@ under ASSUMPTIONS, or NIL when a cheaper model exists (certificate.lisp)."
                                        do (cnf-add-pb-at-most bound earlier c :encoding encoding))
                                  (cnf-add-pb-at-most bound level (1- cost) :encoding encoding)
                                  (multiple-value-bind (record sat)
-                                     (%logged-search backend bound assumptions)
+                                     (%logged-search backend bound assumptions meter)
                                    (when sat
                                      (return-from certify-optimum nil))
                                    record))))))

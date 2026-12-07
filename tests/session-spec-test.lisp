@@ -141,3 +141,32 @@
           (ok (= 4 (replay-session-traces :backend (make-instance 'reference-session-backend :propagate t)
                                           :traces traces))
               "a stateful session")))))
+
+(deftest session-driver-empty-clause-under-push
+  ;; sat-protocol#18: an empty clause added at level i is the unit (-s_i) in
+  ;; SESSION-CNF; the read-back puts an empty set at level i.
+  (let* ((driver (make-session-driver (make-instance 'reference-session-backend :propagate t)))
+         (sut (spec-protocol.mbt:mbt-init driver nil)))
+    (unwind-protect
+         (progn
+           (spec-protocol.mbt:mbt-apply driver sut "pushLevel" '() nil)
+           (spec-protocol.mbt:mbt-apply driver sut "addClause" (list (cons :clause (spec-protocol:make-set))) nil)
+           (let ((stack (sat-protocol/conformance::%observed-stack sut 1)))
+             (ok (zerop (spec-protocol:set-size (spec-protocol:map-get stack 0))) "level 0: nothing")
+             (ok (spec-protocol:spec-equal (spec-protocol:make-set (spec-protocol:make-set))
+                         (spec-protocol:map-get stack 1))
+                 "level 1: the empty clause"))
+           (spec-protocol.mbt:mbt-apply driver sut "popLevel" '() nil)
+           (let ((stack (sat-protocol/conformance::%observed-stack sut 1)))
+             (ok (zerop (spec-protocol:set-size (spec-protocol:map-get stack 1)))
+                 "popped: the pop unit is left out")))
+      (close-driver-sessions driver))))
+
+(deftest session-spec-quint-empty-clause-seed
+  ;; sat-protocol#18: seed 2026 adds the empty clause at depth 2.
+  (if (not (spec-backend-quint:quint-available-p))
+      (skip "quint is not on PATH")
+      (let ((traces (spec-protocol:result-traces (simulate-session-spec 2026 :n-traces 3))))
+        (ok (= 3 (replay-session-traces :backend (make-instance 'reference-session-backend :propagate t)
+                                        :traces traces))
+            "every trace replays on a stateful session"))))
