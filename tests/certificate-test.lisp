@@ -233,3 +233,50 @@ encoding, listing the failures."
       (ok (eq :proof (reason (damaged good :core '(1)))) "a core too small")
       (ok (null (certify-core (logging-reference) (clauses->cnf '((-1 2) (-2 3)) 4) '(4 1 -3) '(4 1)))
           "a satisfiable core: no certificate"))))
+
+;;; ------------------------------------------------- limits (sat-protocol#16)
+;;; :BUDGET / :TIMEOUT bound the certificate searches too.
+
+(defclass slow-certificate-backend (reference-backend) ()
+  (:documentation "A logging reference backend whose searches under a proof
+collector (the certificate searches) spend 100 decisions first when given a
+:BUDGET."))
+
+(defmethod backend-solve :around ((backend slow-certificate-backend) cnf &key budget &allow-other-keys)
+  (when (and budget (typep *proof-sink* 'proof-collector))
+    (let ((b budget))
+      (dotimes (i 100) (setf b (signal-budget-exceeded b)))))
+  (call-next-method))
+
+(deftest certificate-limits
+  (let ((cnf (clauses->cnf '((1 2) (2 3)) 3))
+        (objective '((2 . 1) (3 . 2) (2 . 3))))
+    (testing "certify-optimum out of decisions: (values NIL :BUDGET)"
+      (ok (equal '(nil :budget)
+                 (multiple-value-list
+                  (certify-optimum (logging-reference) (clauses->cnf (pigeonhole 4 3) 12)
+                                   '((1 . 1)) '(1) :budget 3)))))
+    (testing "certify-optimum out of time: (values NIL :TIMEOUT)"
+      (ok (equal '(nil :timeout)
+                 (multiple-value-list
+                  (certify-optimum (logging-reference) (clauses->cnf (pigeonhole 4 3) 12)
+                                   '((1 . 1)) '(1) :timeout 0)))))
+    (testing "within the limits: the same certificate"
+      (let ((c (certify-optimum (logging-reference) cnf objective '(-1 2 -3) :budget 1000 :timeout 60)))
+        (ok (typep c 'optimum-certificate))
+        (ok (eq t (sat-protocol/conformance:check-optimum-certificate c))))))
+  (testing "MINIMIZE :BUDGET: the certificate searches run out, the optimum still comes back"
+    (multiple-value-bind (model cost optimal-p certificate)
+        (minimize (f '(:and (:or "a" "b") (:or "b" "c")))
+                  (list (cons 2 "a") (cons 3 "b") (cons 2 "c"))
+                  :certificate t :budget 50
+                  :backend (make-instance 'slow-certificate-backend :propagate t :proof t))
+      (ok (and model (eql 3 cost) optimal-p))
+      (ok (null certificate) "no certificate"))
+    (multiple-value-bind (model cost optimal-p certificate)
+        (minimize (f '(:and (:or "a" "b") (:or "b" "c")))
+                  (list (cons 2 "a") (cons 3 "b") (cons 2 "c"))
+                  :certificate t :budget 500
+                  :backend (make-instance 'slow-certificate-backend :propagate t :proof t))
+      (ok (and model (eql 3 cost) optimal-p))
+      (ok (typep certificate 'optimum-certificate) "enough budget: a certificate"))))
