@@ -1,7 +1,7 @@
 (defsystem "sat-protocol"
   :version "0.6.1"
   :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS, DRAT proof logging and certificates for optima and cores behind a CLOS SAT solver protocol (stack-sat)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ()
   :serial t
