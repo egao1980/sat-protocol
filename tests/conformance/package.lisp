@@ -67,6 +67,7 @@
    #:sexp-optimum
    #:random-chain
    #:random-chains
+   #:staircase-chain
    #:chain-levels
    #:chain-x
    #:chain-y

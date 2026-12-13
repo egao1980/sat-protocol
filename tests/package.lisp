@@ -34,6 +34,7 @@
                 #:name-cost
                 #:*strategies*
                 #:random-chains
+                #:staircase-chain
                 #:chain-formula
                 #:chain-objective
                 #:chain-model

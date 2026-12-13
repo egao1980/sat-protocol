@@ -153,7 +153,11 @@
 ;;;;   lowest candidate is decided when none is left) and the given PHASE only
 ;;;;   its variables; the search's own auxiliaries get phase NIL. With PHASE NIL
 ;;;;   the search passes its own phase: an objective variable's cheaper value,
-;;;;   else the incumbent's value, else the hint's, else T.
+;;;;   else the incumbent's value, else the hint's, else T. With ORDER NIL a
+;;;;   :LINEAR-TOTALIZER descent passes its own ORDER (0.7.1, sat-protocol#7):
+;;;;   the lowest candidate of the CNF given, else the lowest auxiliary, so a
+;;;;   free heuristic never refutes the bound by branching on totalizer
+;;;;   outputs. Every other call keeps ORDER NIL (the backend's choice).
 ;;;; - The meter steps each call's :BUDGET one decision at a time with
 ;;;;   STORE-VALUE; out of limits it throws to the call's stop tag (with an
 ;;;;   incumbent) or signals MINIMIZE's own SAT-BUDGET-EXCEEDED from inside the
@@ -371,6 +375,13 @@ incumbent's value, else the hint's, else T; the search's auxiliaries NIL."
                              (multiple-value-bind (value found) (lookup (%s-hint-table s))
                                (if found value t))))))))))))
 
+(defun %user-first-order (n0)
+  "sat-protocol#7: the default ORDER of a :GTE descent (no :ORDER given): the
+lowest candidate of the CNF given, else the lowest auxiliary. A free choice
+branches on totalizer outputs and refutes the bound by counting (millions of
+decisions on DPLL); deciding the user's variables lets the outputs propagate."
+  (%total-order #'first n0))
+
 ;;; ------------------------------------------------------------------ meter
 
 (defun %exhausted (s)
@@ -493,27 +504,33 @@ TERMS, add \"TERMS cost <= R-1\" and solve, until UNSAT or R = 0. KIND :BDD:
 the root of a BDD (nodes shared by the rounds; the propagating variant, see
 %BDD-BUILDER, so the bound propagates under any :ORDER) as a unit clause. KIND :GTE: a
 generalized totalizer built once, capped at the first R, tightened by a unit
-clause (-o_v) for every root output v >= R. Every completion of a SAT answer
-meets the bound, so R strictly decreases."
+clause (-o_v) for every root output v >= R; with no :ORDER given its calls
+decide the user's variables first (%USER-FIRST-ORDER, sat-protocol#7). Every
+completion of a SAT answer meets the bound, so R strictly decreases."
   (let ((r (%terms-cost terms (%s-best-table s)))
         (emit (lambda (clause) (cnf-add-clause work clause)))
-        (bdd nil) (outputs nil) (cut nil))
-    (loop
-      (when (zerop r) (return))
-      (ecase kind
-        (:bdd
-         (unless bdd (setf bdd (%bdd-builder work terms emit :propagating t)))
-         (let ((root (funcall bdd (1- r))))
-           (when (symbolp root) (return)) ; unreachable: 0 <= R-1 < sum of TERMS
-           (cnf-add-clause work (list root))))
-        (:gte
-         (unless outputs (setf outputs (%gte work terms r emit) cut (1+ r)))
-         (loop for (v . o) in outputs
-               when (and (>= v r) (< v cut)) do (cnf-add-clause work (list (- o))))
-         (setf cut r)))
-      (multiple-value-bind (table sat) (%solve s work '())
-        (unless sat (return))
-        (setf r (%terms-cost terms table))))))
+        (bdd nil) (outputs nil) (cut nil)
+        (order (%s-order s)))
+    (when (and (eq kind :gte) (null order))
+      (setf (%s-order s) (%user-first-order (%s-n0 s))))
+    (unwind-protect
+         (loop
+           (when (zerop r) (return))
+           (ecase kind
+             (:bdd
+              (unless bdd (setf bdd (%bdd-builder work terms emit :propagating t)))
+              (let ((root (funcall bdd (1- r))))
+                (when (symbolp root) (return)) ; unreachable: 0 <= R-1 < sum of TERMS
+                (cnf-add-clause work (list root))))
+             (:gte
+              (unless outputs (setf outputs (%gte work terms r emit) cut (1+ r)))
+              (loop for (v . o) in outputs
+                    when (and (>= v r) (< v cut)) do (cnf-add-clause work (list (- o))))
+              (setf cut r)))
+           (multiple-value-bind (table sat) (%solve s work '())
+             (unless sat (return))
+             (setf r (%terms-cost terms table))))
+      (setf (%s-order s) order))))
 
 (defun %stratified (s work terms)
   "Descents over the entries of the i largest weights, i = 1, 2, ..., each on its
