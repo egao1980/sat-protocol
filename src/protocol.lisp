@@ -44,7 +44,7 @@
 ;;;;   BUDGET, TIMEOUT: see minimize.lisp, which specifies the default method
 ;;;;   (%MINIMIZE). The front end has checked every argument. With the 0.1
 ;;;;   arguments only (STRATEGY :LINEAR-BDD, the rest NIL, a plain objective) the
-;;;;   default method is the 0.1 linear descent and returns OPTIMAL-P T.
+;;;;   default method returns OPTIMAL-P T (0.7: the same %MINIMIZE search, #6).
 ;;;;   0.2 adds keys to the GF lambda list: a 0.1 method that accepts only
 ;;;;   :ASSUMPTIONS is no longer congruent (CLHS 7.6.4); no published backend
 ;;;;   specialises BACKEND-MINIMIZE.
@@ -192,94 +192,16 @@
                                (cnf-add-clause work block)
                                (setf last t)))))))))))))
 
-(defun %cheapest-completion (literals objective)
-  "LITERALS plus, for each objective variable they leave unassigned, its
-cheaper value. Returns (values literals cost)."
-  (let ((assigned (make-hash-table))
-        (preference (make-hash-table))   ; variable -> cost(T) - cost(F)
-        (order '()))
-    (dolist (l literals) (setf (gethash (abs l) assigned) (plusp l)))
-    (loop for (weight . l) in objective
-          for v = (abs l)
-          unless (nth-value 1 (gethash v assigned))
-            do (unless (nth-value 1 (gethash v preference)) (push v order))
-               (incf (gethash v preference 0) (if (plusp l) weight (- weight))))
-    (let ((completed (copy-list literals)))
-      (dolist (v (nreverse order))
-        (let ((value (minusp (gethash v preference))))
-          (setf (gethash v assigned) value)
-          (push (if value v (- v)) completed)))
-      (values completed
-              (loop for (weight . l) in objective
-                    when (eq (gethash (abs l) assigned) (plusp l)) sum weight)))))
-
-(defun %linear-bdd (backend cnf objective assumptions)
-  "The 0.1 default method (GIVEN, unchanged but for the third value):
-unbudgeted linear descent with a BDD bound over a plain integer OBJECTIVE.
-Returns (values literals cost T), or (values NIL NIL). 0.2's :LINEAR-BDD
-strategy (minimize.lisp) may reuse or replace it; with the 0.1 arguments its
-results must not change."
-  ;; Linear SAT-UNSAT descent. After a model of cost C, assert
-  ;; "cost <= C-1" with a BDD over the objective entries: node N(i,k) means
-  ;; "entries i.. weigh at most k when true", clauses (-N -l_i N(i+1,k-w_i))
-  ;; and (-N l_i N(i+1,k)). The node table is shared by every tightening.
-  ;; The bound is clauses, so every completion of a partial answer meets it,
-  ;; and the cheapest completion strictly lowers the cost each round.
-  (let* ((work (copy-cnf cnf))
-         (terms (coerce objective 'vector))
-         (n (length terms))
-         (suffix (make-array (1+ n) :initial-element 0))
-         (memo (make-hash-table :test 'equal))
-         (best-literals nil)
-         (best nil))
-    (loop for i from (1- n) downto 0
-          do (setf (aref suffix i) (+ (aref suffix (1+ i)) (car (aref terms i)))))
-    (labels ((node (i k)
-               (cond ((minusp k) :false)
-                     ((>= k (aref suffix i)) :true)
-                     (t (let ((key (cons i k)))
-                          (or (gethash key memo)
-                              (setf (gethash key memo)
-                                    (destructuring-bind (weight . l) (aref terms i)
-                                      ;; children first (post-order allocation)
-                                      (let* ((hi (node (1+ i) (- k weight)))
-                                             (lo (node (1+ i) k))
-                                             (x (cnf-ensure-variable work nil)))
-                                        (flet ((imply (lit child)
-                                                 (unless (eq child :true)
-                                                   (cnf-add-clause work (if (eq child :false)
-                                                                            (list (- x) lit)
-                                                                            (list (- x) lit child))))))
-                                          (imply (- l) hi)
-                                          (imply l lo))
-                                        x)))))))))
-      (loop
-        (multiple-value-bind (literals sat)
-            (backend-solve backend work :assumptions assumptions)
-          (unless sat (return))
-          (multiple-value-setq (best-literals best) (%cheapest-completion literals objective))
-          (when (zerop best) (return))
-          (let ((root (node 0 (1- best))))
-            (when (symbolp root) (return)) ; unreachable for 0 < best <= sum of weights
-            (cnf-add-clause work (list root))))))
-    (if best
-        (values best-literals best t)
-        (values nil nil))))
-
 (defgeneric backend-minimize (backend cnf objective
-                                      &key assumptions strategy budget timeout order phase hint)
+                              &key assumptions strategy budget timeout order phase hint)
   (:documentation "Least-cost model. Default method: the strategies of
-minimize.lisp on BACKEND-SOLVE / BACKEND-FINAL-CONFLICT; with the 0.1 arguments
-only, the 0.1 linear descent (%LINEAR-BDD).")
+minimize.lisp on BACKEND-SOLVE / BACKEND-FINAL-CONFLICT, 0.1-style calls
+included (0.7: the 0.1 descent is gone, sat-protocol#6).")
   (:method ((backend sat-backend) cnf objective
             &key assumptions (strategy :linear-bdd) budget timeout order phase hint)
-    (if (and (eq strategy :linear-bdd)
-             (null budget) (null timeout) (null order) (null phase) (null hint)
-             (not (eq (first objective) :lex)))
-        (%linear-bdd backend cnf objective assumptions)
-        (%minimize backend cnf objective
-                   :assumptions assumptions :strategy strategy :budget budget
-                   :timeout timeout :order order :phase phase :hint hint))))
+    (%minimize backend cnf objective
+               :assumptions assumptions :strategy strategy :budget budget
+               :timeout timeout :order order :phase phase :hint hint)))
 
 (defgeneric backend-unsat-core (backend cnf assumptions)
   (:documentation "Minimal unsatisfiable subset of ASSUMPTIONS. Default method: deletion.")
@@ -424,38 +346,12 @@ when FILL is a function, else left out."
                                 (values nil nil))))))))))
 
 (defun minimize (formula objective &key assumptions backend (strategy :linear-bdd)
-                         budget timeout order phase hint proof certificate)
-  ;; 0.2 arguments: minimize.lisp. The 0.1 path below is GIVEN.
-  (when (or (not (eq strategy :linear-bdd)) budget timeout order phase hint
-            (and (consp objective) (eq (first objective) :lex)))
-    (return-from minimize
-      (%minimize-front formula objective
-                       :assumptions assumptions :backend backend :strategy strategy
-                       :budget budget :timeout timeout :order order :phase phase :hint hint
-                       :proof proof :certificate certificate)))
-  (catch '%sat-front-value
-    (let* ((backend (%resolve-backend backend formula))
-           (sink (%proof-sink proof backend))
-           (certify (and certificate (%require-proof backend)))
-           (cnf (%working-cnf formula))
-           (ints-objective
-            (mapcar (lambda (entry)
-                      (check-type entry cons)
-                      (let ((weight (car entry)))
-                        (check-type weight (integer 0 *))
-                        (cons weight (cnf-literal cnf (cdr entry)))))
-                    objective))
-           (ints (%integer-literals cnf assumptions)))
-      (multiple-value-bind (literals cost optimal-p)
-          (%with-proof (sink)
-            (backend-minimize backend cnf ints-objective :assumptions ints))
-        (cond ((not cost) (values nil nil))
-              (certify
-               (values (%model cnf literals (constantly nil)) cost optimal-p
-                       (and optimal-p
-                            (certify-optimum backend cnf ints-objective literals
-                                             :assumptions ints))))
-              (t (values (%model cnf literals (constantly nil)) cost optimal-p)))))))
+                                     budget timeout order phase hint proof certificate)
+  ;; minimize.lisp. 0.7: 0.1 arguments take the same path (sat-protocol#6).
+  (%minimize-front formula objective
+                   :assumptions assumptions :backend backend :strategy strategy
+                   :budget budget :timeout timeout :order order :phase phase :hint hint
+                   :proof proof :certificate certificate))
 
 (defun unsat-core (formula &key assumptions named backend (minimal t) proof certificate)
   (catch '%sat-front-value

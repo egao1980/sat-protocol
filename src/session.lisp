@@ -337,7 +337,7 @@ session's own GFs, selectors guarding every added clause, on a stateful one.")
         (%session-path backend session objective assumptions strategy budget)
         ;; Stateless: MINIMIZE's search from scratch on the real backend.
         ;; %MINIMIZE works on its own copy and never modifies the session CNF;
-        ;; never BACKEND-MINIMIZE (whose 0.1 path is not this search).
+        ;; BACKEND-MINIMIZE's default method runs this search too (0.7).
         (%minimize backend (%session-cnf session) objective
                    :assumptions assumptions :strategy strategy :budget budget
                    :budget-reached t))))

@@ -1,9 +1,9 @@
 ;;;; MINIMIZE 0.2 (Track L, slice L2b-1): strategies, budgets, hints and
 ;;;; lexicographic objectives. Specifies the front end MINIMIZE (protocol.lisp)
 ;;;; and the default method of BACKEND-MINIMIZE, which calls %MINIMIZE below
-;;;; for every 0.2 argument. Signatures GIVEN; %MINIMIZE and the 0.2 path of
-;;;; MINIMIZE (%MINIMIZE-FRONT) are implemented here (see "implementation"
-;;;; after this header).
+;;;; for every call (0.7: 0.1-style calls too; the 0.1 descent %LINEAR-BDD is
+;;;; gone, sat-protocol#6). %MINIMIZE and %MINIMIZE-FRONT (all of MINIMIZE) are
+;;;; implemented here (see "implementation" after this header).
 ;;;;
 ;;;; (minimize formula objective &key assumptions backend (strategy :linear-bdd)
 ;;;;                                  budget timeout order phase hint)
@@ -29,7 +29,7 @@
 ;;;; All four return an optimum when nothing stops them; they differ in speed.
 ;;;; The descriptions are guidance; the tests check results, plus that
 ;;;; :CORE-GUIDED calls BACKEND-FINAL-CONFLICT.
-;;;;   :linear-bdd        Default; the 0.1 search (%LINEAR-BDD). SAT-UNSAT
+;;;;   :linear-bdd        Default (0.7: for 0.1-style calls too, #6). SAT-UNSAT
 ;;;;                      linear descent: after a model of cost C, add
 ;;;;                      "cost <= C-1" as a BDD over the objective (nodes
 ;;;;                      shared across rounds) and solve again.
