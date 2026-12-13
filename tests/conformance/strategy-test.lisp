@@ -108,16 +108,27 @@
       (ok (equal '(nil t) (multiple-value-list (model-value model "h")))))))
 
 (deftest strategy-default-is-linear-bdd
-  ;; Same search, same answer: the default and an explicit :LINEAR-BDD agree
-  ;; on model and cost (the 0.1 behaviour).
+  ;; Same search, same answer: the default, an explicit :LINEAR-BDD and
+  ;; :LINEAR-BDD with a 0.2 key (a meter that never stops it) agree on model and
+  ;; cost (sat-protocol#6: the default no longer takes a slower 0.1 descent).
   (let ((rng (make-rng 52)))
     (dotimes (i 6)
       (let* ((clauses (random-3sat rng 7 20))
              (objective (int-objective->literals (random-int-objective rng 7 5 '(1 2 3))))
-             (cnf (clauses->cnf clauses 7)))
-        (ok (equal (multiple-value-list (minimize* cnf objective))
-                   (multiple-value-list (minimize* cnf objective :strategy :linear-bdd)))
-            (format nil "instance ~D" i))))))
+             (cnf (clauses->cnf clauses 7))
+             (default (multiple-value-list (minimize* cnf objective))))
+        (ok (equal default (multiple-value-list (minimize* cnf objective :strategy :linear-bdd)))
+            (format nil "instance ~D: explicit :linear-bdd" i))
+        (ok (equal default (multiple-value-list (minimize* cnf objective :strategy :linear-bdd
+                                                                         :timeout 1000000)))
+            (format nil "instance ~D: :linear-bdd :timeout" i)))))
+  (dolist (c (random-chains 6 4 :positions 6))
+    (let ((default (multiple-value-list (minimize* (chain-formula c) (chain-objective c)))))
+      (ok (equal default (multiple-value-list
+                          (minimize* (chain-formula c) (chain-objective c)
+                                     :strategy :linear-bdd :budget 1000000000)))
+          "chain: default = :linear-bdd :budget")
+      (ok (eql (first (chain-dp c)) (second default)) "chain: the optimum"))))
 
 (deftest strategy-bad-value
   (ok (signals (minimize* (f "a") (list (cons 1 "a")) :strategy :nope) 'type-error))

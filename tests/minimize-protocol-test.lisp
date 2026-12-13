@@ -55,6 +55,31 @@ BACKEND-MINIMIZE, BACKEND-SOLVE and BACKEND-FINAL-CONFLICT (newest first)."))
       (ok (eq t optimal-p))
       (ok (= 1 (count-if #'plusp literals))))))
 
+(deftest minimize-default-runs-the-0.2-descent
+  ;; sat-protocol#6: with no 0.2 key, MINIMIZE and a 0.1-style BACKEND-MINIMIZE
+  ;; call run the same search as :LINEAR-BDD with a 0.2 key: the same
+  ;; BACKEND-SOLVE calls (count and assumptions) and the same answer.
+  (dolist (c (random-chains 91 3 :positions 6))
+    (flet ((front (&rest keys)
+             (let ((b (recorder)))
+               (list (multiple-value-list
+                      (apply #'minimize (chain-formula c) (chain-objective c) :backend b keys))
+                     (mapcar (lambda (args) (getf args :assumptions)) (solve-calls b))))))
+      (let ((default (front))
+            (metered (front :strategy :linear-bdd :timeout 1000000)))
+        (ok (equal (first metered) (first default)) "MINIMIZE: same model, cost, optimal-p")
+        (ok (equal (second metered) (second default)) "MINIMIZE: same BACKEND-SOLVE calls"))))
+  (let ((c (first (random-chains 92 1 :positions 6))))
+    (flet ((direct (&rest keys)
+             (let* ((b (recorder))
+                    (cnf (to-cnf (chain-formula c)))
+                    (objective (mapcar (lambda (e) (cons (car e) (cnf-literal cnf (cdr e))))
+                                       (chain-objective c))))
+               (list (multiple-value-list (apply #'backend-minimize b cnf objective keys))
+                     (length (solve-calls b))))))
+      (ok (equal (direct :timeout 1000000) (direct))
+          "0.1-style BACKEND-MINIMIZE: same answer and BACKEND-SOLVE count"))))
+
 ;;; ------------------------------------------------- what the backend gets
 
 (deftest backend-minimize-receives-index-arguments
