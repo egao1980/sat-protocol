@@ -124,6 +124,54 @@ BACKEND-MINIMIZE, BACKEND-SOLVE and BACKEND-FINAL-CONFLICT (newest first)."))
                    (final-conflict-calls b))
             (format nil "~A: every BACKEND-FINAL-CONFLICT call" strategy))))))
 
+;;; sat-protocol#7: a backend free to choose (ORDER NIL) may branch on the
+;;; totalizer's auxiliaries first. AUX-FIRST-BACKEND does so on purpose (the
+;;; highest candidate); counting its decisions shows what MINIMIZE passes.
+
+(defclass aux-first-backend (reference-backend)
+  ((decisions :initform 0 :accessor aux-first-decisions)
+   (free-calls :initform 0 :accessor aux-first-free-calls))
+  (:default-initargs :propagate t)
+  (:documentation "The propagating reference search; with ORDER NIL it decides the
+highest candidate (auxiliaries first). Counts decisions and ORDER NIL calls."))
+
+(defmethod backend-solve :around ((b aux-first-backend) cnf &rest args &key order &allow-other-keys)
+  (unless order (incf (aux-first-free-calls b)))
+  (apply #'call-next-method b cnf
+         :order (lambda (candidates)
+                  (incf (aux-first-decisions b))
+                  (if order (funcall order candidates) (car (last candidates))))
+         args))
+
+(deftest totalizer-descent-decides-user-variables-first
+  (let ((chains (list (staircase-chain '(0 2 2 1 0 0 2 2 1 2 2 2))
+                      (staircase-chain '(0 2 2 1 0 0 2 2 1 1 0 2)
+                                       :requests '((1 . 0) (2 . 2) (5 . 2) (6 . 0)
+                                                   (9 . 0) (10 . 2))))))
+    (loop for c in chains
+          for lex in '(nil t)
+          do (let ((b (make-instance 'aux-first-backend)))
+               (multiple-value-bind (model cost optimal-p)
+                   (minimize (chain-formula c)
+                             (if lex (chain-lex-objective c) (chain-objective c))
+                             :backend b :strategy :linear-totalizer :budget 2000)
+                 (declare (ignore model))
+                 (ok (eq t optimal-p) (format nil "lex ~A: proven within 2,000 decisions" lex))
+                 (ok (equal (if lex (chain-dp c) (first (chain-dp c))) cost)
+                     (format nil "lex ~A: the DP optimum" lex))
+                 (ok (<= (aux-first-decisions b) 2000))
+                 (ok (= 1 (aux-first-free-calls b))
+                     (format nil "lex ~A: only the first call is free; the descent passes an order" lex)))))))
+
+(deftest totalizer-descent-keeps-the-callers-order
+  (let* ((c (staircase-chain '(0 2 2 1 0 0 2 2 1 2 2 2)))
+         (seen 0)
+         (cost (nth-value 1 (minimize (chain-formula c) (chain-objective c)
+                                      :strategy :linear-totalizer
+                                      :order (lambda (names) (incf seen) (first names))))))
+    (ok (eql (first (chain-dp c)) cost))
+    (ok (plusp seen) "the caller's ORDER decides")))
+
 (deftest minimize-first-call-assumes-hint
   (dolist (strategy *strategies*)
     (let ((b (recorder)))

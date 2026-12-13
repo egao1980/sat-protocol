@@ -92,3 +92,27 @@ valid labelling of that cost, OPTIMAL-P is T."
           (minimize (chain-formula c) (chain-lex-objective c) :strategy strategy)
         (check-chain-optimum (format nil "~A lex chain ~D" strategy (incf n))
                              c model cost optimal-p :level-costs t)))))
+
+;;; sat-protocol#7: the issue's staircase chains (12 positions, 3 labels; plain,
+;;; and (:lex requests cost)). With a free decision heuristic a :LINEAR-TOTALIZER
+;;; refutation branched on the totalizer's outputs: 1.7M decisions on DPLL.
+
+(defun staircase-chains ()
+  (list (staircase-chain '(0 2 2 1 0 0 2 2 1 2 2 2))
+        (staircase-chain '(0 2 2 1 0 0 2 2 1 1 0 2)
+                         :requests '((1 . 0) (2 . 2) (5 . 2) (6 . 0) (9 . 0) (10 . 2)))))
+
+(defun staircase-objective (chain)
+  (if (= 2 (chain-levels chain)) (chain-lex-objective chain) (chain-objective chain)))
+
+(deftest-parametrize staircase-totalizer-bounded
+    ((index)
+     :ids ("plain" "lex")
+     (0) (1))
+  ;; Counts, not time: proven within 2,000 decisions (the meter's :BUDGET).
+  (let ((c (nth index (staircase-chains))))
+    (multiple-value-bind (model cost optimal-p)
+        (minimize (chain-formula c) (staircase-objective c)
+                  :strategy :linear-totalizer :budget 2000)
+      (check-chain-optimum (format nil "staircase ~D, :linear-totalizer :budget 2000" index)
+                           c model cost optimal-p :level-costs (= index 1)))))

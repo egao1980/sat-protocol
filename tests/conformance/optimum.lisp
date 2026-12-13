@@ -246,3 +246,30 @@ one label or a no-good holds."
   "COUNT chains from SEED (keys as RANDOM-CHAIN)."
   (let ((rng (make-rng seed)))
     (loop repeat count collect (apply #'random-chain rng keys))))
+
+(defun staircase-chain (observed &key requests)
+  "sat-protocol#7's chains: one position per element of OBSERVED, labels 0..2;
+no-goods: a jump of two labels, and the steps (3 0 1) and (8 1 0); unary cost
+|l - observed|; a step up costs 2, a step down 1. REQUESTS ((p . l) ...): a
+first level costing 1 per request not granted (the objective is then
+CHAIN-LEX-OBJECTIVE's (:lex violations cost))."
+  (let* ((n (length observed))
+         (lex (and requests t))
+         (nogoods '()) (unary '()) (pair '()))
+    (flet ((costs (violation cost)
+             (if lex (list violation cost) (list cost))))
+      (loop for p from 0 for o in observed
+            do (dotimes (l 3)
+                 (let* ((request (assoc p requests))
+                        (c (costs (if (and request (/= l (cdr request))) 1 0) (abs (- l o)))))
+                   (when (some #'plusp c) (push (cons (list p l) c) unary)))))
+      (loop for p below (1- n)
+            do (dotimes (a 3)
+                 (dotimes (b 3)
+                   (cond ((or (> (abs (- a b)) 1)
+                              (member (list p a b) '((3 0 1) (8 1 0)) :test #'equal))
+                          (push (list p a b) nogoods))
+                         ((/= a b)
+                          (push (cons (list p a b) (costs 0 (if (< a b) 2 1))) pair)))))))
+    (%make-chain :labels (make-list n :initial-element 3) :levels (if lex 2 1)
+                 :nogoods (nreverse nogoods) :unary (nreverse unary) :pair (nreverse pair))))
