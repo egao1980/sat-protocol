@@ -28,7 +28,7 @@
 ;;; The backend conformance suite. Backend test systems depend on it and run
 ;;; it with their backend (sat-protocol/conformance:run-conformance).
 (defsystem "sat-protocol/conformance"
-  :depends-on ("sat-protocol" (:version "rove" "0.11.1")
+  :depends-on ("sat-protocol" (:version "rove" "0.15.1")
                ;; 0.6: ITF trace replay (session-replay.lisp)
                "spec-protocol" "json-backend-jzon")
   :pathname "tests/conformance"
@@ -69,7 +69,8 @@
                (:file "session-spec")))
 
 (defsystem "sat-protocol/tests"
-  :depends-on ("sat-protocol" "sat-protocol/conformance" (:version "rove" "0.11.1")
+  :depends-on ("sat-protocol" "sat-protocol/conformance"
+               (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2")
                ;; the optional drat-trim cross-check runs it
                "process-backend-uiop"
                ;; 0.6: the session model (emit, simulate, verify, replay)
