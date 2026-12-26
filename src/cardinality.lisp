@@ -65,9 +65,10 @@
 ;;;;   :TOTALIZER   Bailleux-Boufkhad totalizer, outputs capped at K+1; for
 ;;;;                weights, the generalized totalizer (GTE: one output per
 ;;;;                reachable sum <= K+1 at each node).
-;;;;   :BDD         The BDD of the 0.1 MINIMIZE bound: node N(i,k) = "operands
-;;;;                i.. weigh at most k", clauses (-N -L_i N(i+1,k-w_i)) and
-;;;;                (-N L_i N(i+1,k)), constant children folded, nodes shared.
+;;;;   :BDD         A reduced BDD, lightest operand first: node N(i,k) =
+;;;;                "operands i.. weigh at most k", one for all bounds k that no
+;;;;                sum separates (0.8.0, #26), clauses (-N -L_i N(i+1,k-w_i)) and
+;;;;                (-N N(i+1,k)), constant children folded, nodes shared.
 ;;;; Every encoding but :PAIRWISE adds at most n * (K + 1) auxiliaries.
 ;;;; Untested guidance: prefer encodings on which unit propagation is complete
 ;;;; (assigning K' true operands forces the others false), as the cited ones are.
@@ -293,44 +294,49 @@ exactly, so forbidding \"sum >= c\" takes every root output with v >= c."
                    outputs))))
     (node terms (length terms))))
 
-(defun %bdd-builder (cnf terms emit &key propagating)
-  "The BDD of the 0.1 MINIMIZE bound over TERMS ((w . literal) ...): returns a
-function of K giving the literal of node N(0,K) (\"the terms weigh at most
-K\"), or :TRUE / :FALSE for a constant node. N(i,k) gets the clauses
-(-N -L_i N(i+1,k-w_i)) and (-N L_i N(i+1,k)), constant children folded. Nodes
-are memoised across calls of the function and allocated in post-order.
-PROPAGATING (MINIMIZE's bounds, minimize.lisp): the second clause is the
-stronger (-N N(i+1,k)), also sound (dropping operand i never raises the sum).
-Then unit propagation forces false every operand that no longer fits, whatever
-the decision order; with the clause above it does so only for operands
-reached in BDD order, which an :ORDER hook can defeat."
-  (let* ((v (coerce terms 'vector))
+(defun %bdd-builder (cnf terms emit)
+  "The reduced BDD of the bound over TERMS ((w . literal) ...), lightest first:
+returns a function of K giving the literal of node N(0,K) (\"the terms weigh at
+most K\"), or :TRUE / :FALSE for a constant node. N(i,k) gets the clauses
+(-N -L_i N(i+1,k-w_i)) and (-N N(i+1,k)), constant children folded; the second
+is sound because dropping operand i never raises the sum, and with it unit
+propagation forces false every operand that no longer fits, whatever the
+decision order.
+
+Bounds between which no sum lies have one node: a node is kept with the
+interval LOW..HIGH of the bounds it stands for (Abio et al. 2012, \"A New Look
+at BDDs for Pseudo-Boolean Constraints\"). Nodes are shared across calls of the
+function and allocated in post-order."
+  (let* ((v (stable-sort (coerce terms 'vector) #'< :key #'car))
          (n (length v))
          (suffix (make-array (1+ n) :initial-element 0))
-         (memo (make-hash-table :test 'equal)))
+         (nodes (make-array n :initial-element '()))) ; per operand, ((low high . node) ...)
     (loop for i from (1- n) downto 0
           do (setf (aref suffix i) (+ (aref suffix (1+ i)) (car (aref v i)))))
-    (labels ((node (i k)
-               (cond ((minusp k) :false)
-                     ((>= k (aref suffix i)) :true)
-                     (t (let ((key (cons i k)))
-                          (or (gethash key memo)
-                              (setf (gethash key memo)
-                                    (destructuring-bind (weight . literal) (aref v i)
-                                      (let* ((hi (node (1+ i) (- k weight)))
-                                             (lo (node (1+ i) k))
-                                             (x (cnf-ensure-variable cnf nil)))
-                                        (flet ((imply (lit child)
-                                                 (unless (eq child :true)
-                                                   (funcall emit (if (eq child :false)
-                                                                     (list (- x) lit)
-                                                                     (list (- x) lit child))))))
-                                          (imply (- literal) hi)
-                                          (if propagating
-                                              (unless (eq lo :true) (funcall emit (list (- x) lo)))
-                                              (imply literal lo)))
-                                        x)))))))))
-      (lambda (k) (node 0 k)))))
+    (labels ((new-node (literal hi lo)
+               (let ((x (cnf-ensure-variable cnf nil)))
+                 (unless (eq hi :true)
+                   (funcall emit (list* (- x) (- literal) (if (eq hi :false) '() (list hi)))))
+                 (unless (eq lo :true) (funcall emit (list (- x) lo)))
+                 x))
+             ;; The node and its interval; NIL for no limit on that side.
+             (node (i k)
+               (cond ((minusp k) (values :false nil -1))
+                     ((>= k (aref suffix i)) (values :true (aref suffix i) nil))
+                     (t (let ((known (find-if (lambda (entry) (<= (first entry) k (second entry)))
+                                              (aref nodes i))))
+                          (if known
+                              (values (cddr known) (first known) (second known))
+                              (destructuring-bind (weight . literal) (aref v i)
+                                (multiple-value-bind (hi hi-low hi-high) (node (1+ i) (- k weight))
+                                  (multiple-value-bind (lo lo-low lo-high) (node (1+ i) k)
+                                    (let ((low (max (if hi-low (+ hi-low weight) 0) lo-low))
+                                          (high (min (+ hi-high weight)
+                                                     (or lo-high (+ hi-high weight))))
+                                          (x (if (eql hi lo) hi (new-node literal hi lo))))
+                                      (push (list* low high x) (aref nodes i))
+                                      (values x low high)))))))))))
+      (lambda (k) (values (node 0 k))))))
 
 (defun %add-pb (cnf terms k encoding guard)
   "The engine: sum of w over the true integer literals of TERMS <= K, added to
