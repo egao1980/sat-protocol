@@ -253,6 +253,22 @@ complementary one."
                           (ok (<= (aux-count cnf) (* n (1+ k)))
                               (format nil "n=~D k=~D: ~D auxiliaries" n k (aux-count cnf))))))))
 
+(deftest bdd-is-reduced
+  (flet ((aux (terms k)
+           (aux-count (to-cnf (sat-pb-at-most terms k :encoding :bdd)))))
+    (let ((weights '(3 1 4 1 5 9 2 6)))
+      (flet ((terms (factor)
+               (loop for w in weights for name in (vnames 8) collect (cons (* factor w) name))))
+        (ok (= (aux (terms 1) 15) (aux (terms 100) 1500) (aux (terms 100) 1599))
+            "bounds between two sums are one bound")
+        (ok (= (aux (terms 1) 15) (aux (reverse (terms 1)) 15) (aux (sort (terms 1) #'> :key #'car) 15))
+            "the order the terms are given in does not matter")))
+    (testing "30 weights of 10 to 49: well under a node per operand and bound"
+      (let* ((weights (loop repeat 30 for x = 7 then (mod (+ (* x 37) 11) 101)
+                            collect (+ 10 (mod x 40))))
+             (k (floor (reduce #'+ weights) 2)))
+        (ok (< (aux (mapcar #'cons weights (vnames 30)) k) 5000))))))
+
 (deftest-parametrize encodings-nested
     ((encoding)
      :ids ("auto" "pairwise" "sequential" "totalizer" "bdd")

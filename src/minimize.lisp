@@ -501,12 +501,11 @@ assignment) for a SAT answer."
 (defun %descend (s work terms kind)
   "Linear SAT-UNSAT descent over TERMS from the incumbent: with R its cost on
 TERMS, add \"TERMS cost <= R-1\" and solve, until UNSAT or R = 0. KIND :BDD:
-the root of a BDD (nodes shared by the rounds; the propagating variant, see
-%BDD-BUILDER, so the bound propagates under any :ORDER) as a unit clause. KIND :GTE: a
-generalized totalizer built once, capped at the first R, tightened by a unit
-clause (-o_v) for every root output v >= R; with no :ORDER given its calls
-decide the user's variables first (%USER-FIRST-ORDER, sat-protocol#7). Every
-completion of a SAT answer meets the bound, so R strictly decreases."
+the root of a BDD (%BDD-BUILDER, nodes shared by the rounds) as a unit clause.
+KIND :GTE: a generalized totalizer built once, capped at the first R, tightened
+by a unit clause (-o_v) for every root output v >= R; with no :ORDER given its
+calls decide the user's variables first (%USER-FIRST-ORDER, sat-protocol#7).
+Every completion of a SAT answer meets the bound, so R strictly decreases."
   (let ((r (%terms-cost terms (%s-best-table s)))
         (emit (lambda (clause) (cnf-add-clause work clause)))
         (bdd nil) (outputs nil) (cut nil)
@@ -518,7 +517,7 @@ completion of a SAT answer meets the bound, so R strictly decreases."
            (when (zerop r) (return))
            (ecase kind
              (:bdd
-              (unless bdd (setf bdd (%bdd-builder work terms emit :propagating t)))
+              (unless bdd (setf bdd (%bdd-builder work terms emit)))
               (let ((root (funcall bdd (1- r))))
                 (when (symbolp root) (return)) ; unreachable: 0 <= R-1 < sum of TERMS
                 (cnf-add-clause work (list root))))
