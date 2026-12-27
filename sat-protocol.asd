@@ -1,5 +1,5 @@
 (defsystem "sat-protocol"
-  :version "0.8.0"
+  :version "0.8.1"
   :description "Propositional formulas, CNF (Tseitin), cardinality and pseudo-Boolean constraints, solve / solve-all / minimize (strategies, budgets, lexicographic objectives), unsat cores, incremental sessions, DIMACS, DRAT proof logging and certificates for optima and cores behind a CLOS SAT solver protocol (stack-sat)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -30,7 +30,7 @@
 (defsystem "sat-protocol/conformance"
   :depends-on ("sat-protocol" (:version "rove" "0.15.1")
                ;; 0.6: ITF trace replay (session-replay.lisp)
-               "spec-protocol" "json-backend-jzon")
+               (:version "spec-protocol" "0.2.1") "json-backend-jzon")
   :pathname "tests/conformance"
   :serial t
   :components ((:file "package")
@@ -62,7 +62,8 @@
 ;;; 0.6: the formal model of SAT-SESSION (a DEFSPEC; Quint text by
 ;;; spec-backend-quint). Its traces are frozen in tests/conformance/traces/.
 (defsystem "sat-protocol/spec"
-  :depends-on ("spec-protocol")
+  ;; spec-protocol 0.2.0 loses a trace's picks when nobody interned their keywords (#24)
+  :depends-on ((:version "spec-protocol" "0.2.1"))
   :pathname "tests/spec"
   :serial t
   :components ((:file "package")
