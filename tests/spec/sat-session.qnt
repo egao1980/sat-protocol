@@ -41,7 +41,7 @@ module SatSession {
   action addClause(clause: Set[int]): bool = all {
     clause.in(clausePool),
     (active.size() < maxClauses),
-    stack' = stack.set(depth, stack.get(depth).union(Set(clause))),
+    stack' = stack.put(depth, stack.get(depth).union(Set(clause))),
     answer' = Unknown,
     model' = Set(),
     core' = Set(),
@@ -53,7 +53,7 @@ module SatSession {
   action pushLevel = all {
     (depth < maxDepth),
     depth' = (depth + 1),
-    snapshots' = snapshots.set((depth + 1), active),
+    snapshots' = snapshots.put((depth + 1), active),
     answer' = Unknown,
     model' = Set(),
     core' = Set(),
@@ -64,8 +64,8 @@ module SatSession {
   action popLevel = all {
     (depth > 0),
     depth' = (depth - 1),
-    stack' = stack.set(depth, Set()),
-    snapshots' = snapshots.set(depth, Set()),
+    stack' = stack.put(depth, Set()),
+    snapshots' = snapshots.put(depth, Set()),
     answer' = Unknown,
     model' = Set(),
     core' = Set(),
