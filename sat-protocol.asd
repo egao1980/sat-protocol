@@ -75,7 +75,7 @@
                ;; the optional drat-trim cross-check runs it
                "process-backend-uiop"
                ;; 0.6: the session model (emit, simulate, verify, replay)
-               "sat-protocol/spec" "spec-backend-quint" "json-backend-jzon")
+               "sat-protocol/spec" (:version "spec-backend-quint" "0.2.2") "json-backend-jzon")
   :pathname "tests"
   :serial t
   :components ((:file "package")
