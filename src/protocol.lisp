@@ -353,7 +353,39 @@ when FILL is a function, else left out."
                    :budget budget :timeout timeout :order order :phase phase :hint hint
                    :proof proof :certificate certificate))
 
-(defun unsat-core (formula &key assumptions named backend (minimal t) proof certificate)
+(defun %budgeted-core (backend cnf assumptions minimal budget)
+  "(values CORE UNSAT) as BACKEND-UNSAT-CORE (MINIMAL) or BACKEND-FINAL-CONFLICT,
+each search with BUDGET decisions. Only the first one signals
+SAT-BUDGET-EXCEEDED: in the deletion an element whose search runs out stays."
+  (multiple-value-bind (core unsat)
+      (backend-final-conflict backend cnf assumptions :budget budget)
+    (if (not (and unsat minimal))
+        (values core unsat)
+        ;; KEPT ++ REST is unsatisfiable. A smaller conflict than what was asked
+        ;; holds every element that is known to be needed.
+        (let ((kept '())
+              (rest core))
+          (loop while rest
+                do (let ((element (pop rest)))
+                     (multiple-value-bind (smaller without)
+                         (handler-case
+                             (backend-final-conflict backend cnf (revappend kept rest)
+                                                     :budget budget)
+                           (sat-budget-exceeded () (values nil nil)))
+                       (if without
+                           (setf rest (remove-if-not (lambda (literal) (member literal smaller))
+                                                     rest))
+                           (push element kept)))))
+          (values (nreverse kept) t)))))
+
+(defun unsat-core (formula &key assumptions named backend (minimal t) budget proof certificate)
+  "Which of ASSUMPTIONS and NAMED cannot hold together with FORMULA: see the
+header of this file. 0.9, BUDGET: NIL, or the decisions each search of the core
+may make. FORMULA with all of them not proven unsatisfiable within it signals
+SAT-BUDGET-EXCEEDED, as SOLVE does. After that an element stays in the core
+unless the rest was proven unsatisfiable within BUDGET, so the core is
+unsatisfiable and may be larger than a minimal one. The search of a CERTIFICATE
+is not bounded."
   (catch '%sat-front-value
     (let* ((backend (%resolve-backend backend formula))
            (sink (%proof-sink proof backend))
@@ -361,21 +393,22 @@ when FILL is a function, else left out."
            (cnf (%working-cnf formula))
            (ints (%integer-literals cnf assumptions))
            (selectors
-            (loop for (nil . soft) in named
-                  collect (let ((soft (%check-formula soft)))
-                            (dolist (name (formula-variables soft))
-                              (cnf-ensure-variable cnf name))
-                            ;; An auxiliary selector S with clauses S -> SOFT.
-                            (let ((s (cnf-ensure-variable cnf nil)))
-                              (%add-formula cnf soft s)
-                              s))))
+             (loop for (nil . soft) in named
+                   collect (let ((soft (%check-formula soft)))
+                             (dolist (name (formula-variables soft))
+                               (cnf-ensure-variable cnf name))
+                             ;; An auxiliary selector S with clauses S -> SOFT.
+                             (let ((s (cnf-ensure-variable cnf nil)))
+                               (%add-formula cnf soft s)
+                               s))))
            (all (append ints selectors))
            (objects (append assumptions (mapcar #'car named))))
+      (check-type budget (or null (integer 0 *)))
       (multiple-value-bind (core unsat)
           (%with-proof (sink)
-            (if minimal
-                (backend-unsat-core backend cnf all)
-                (backend-final-conflict backend cnf all))) ; 0.2
+            (cond (budget (%budgeted-core backend cnf all minimal budget)) ; 0.9
+                  (minimal (backend-unsat-core backend cnf all))
+                  (t (backend-final-conflict backend cnf all)))) ; 0.2
         (if unsat
             ;; By position: CORE is a subsequence of ALL, so walk both.
             (let* ((ints-core core)
