@@ -86,6 +86,30 @@
     (ok (eql 0 (nth-value 1 (minimize (f '(:or "a" "b")) (list (cons 1 "a")) :backend b))))
     (ok (equal '("a") (unsat-core (f '(:not "a")) :assumptions '("a") :backend b)))))
 
+(defclass short-breath-backend (reference-backend) ()
+  (:documentation "Under a budget it gives up on fewer than two assumptions."))
+
+(defmethod backend-solve :before ((b short-breath-backend) cnf
+                                  &key assumptions budget &allow-other-keys)
+  (declare (ignore cnf))
+  (when (and budget (< (length assumptions) 2))
+    (signal-budget-exceeded budget)))
+
+(deftest an-element-whose-search-runs-out-stays-in-the-core
+  (let ((b (make-instance 'short-breath-backend))
+        (formula (f '(:and (:not "a") (:or "b" "c")))))
+    (ok (equal '("a") (unsat-core formula :assumptions '("a" "b" "c") :backend b)))
+    ;; "a" alone is enough, and that was not proven within the budget
+    (multiple-value-bind (core unsat)
+        (unsat-core formula :assumptions '("a" "b" "c") :backend b :budget 100)
+      (ok (equal '("a" "c") core))
+      (ok (eq t unsat)))
+    (ok (equal '("a" "b" "c")
+               (unsat-core formula :assumptions '("a" "b" "c") :backend b
+                                   :budget 100 :minimal nil)))
+    (ok (signals (unsat-core formula :assumptions '("a") :backend b :budget 100)
+                 'sat-budget-exceeded))))
+
 (deftest signal-budget-exceeded-restarts
   (ok (signals (signal-budget-exceeded 3) 'sat-budget-exceeded))
   (ok (eql 6 (handler-bind ((sat-budget-exceeded #'continue))
